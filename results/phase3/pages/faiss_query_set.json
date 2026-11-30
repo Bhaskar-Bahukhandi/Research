@@ -1,0 +1,39 @@
+{
+ "rules": "notes/protocol.md, tenth and twelfth notes of 2026-11-30",
+ "by": "dev recall@10 with oracle steps; ties to the earlier set",
+ "sets": {
+  "a": "x_0 only",
+  "b": "x_0 .. x_{h-1}",
+  "c": "x_0 .. x_h"
+ },
+ "choice": {
+  "1-hop": {
+   "query_set": "c",
+   "recall_at_10": {
+    "a": 0.8546837469975981,
+    "b": 0.8546837469975981,
+    "c": 0.9213370696557246
+   }
+  },
+  "2-hop": {
+   "query_set": "a",
+   "recall_at_10": {
+    "a": 0.9887708445400754,
+    "b": 0.9718262506724045,
+    "c": 0.9829881656804734
+   }
+  },
+  "3-hop": {
+   "query_set": "c",
+   "recall_at_10": {
+    "a": 0.20540843491663163,
+    "b": 0.5526832002241838,
+    "c": 0.6254728877679697
+   }
+  }
+ },
+ "code": {
+  "commit": "8d9e42cfc389262a81ab8d795cb9ca8d0e446f5c"
+ },
+ "created": "2026-11-30 20:49:41"
+}
