@@ -283,3 +283,72 @@ def test_question_files_are_checked_against_the_record(tmp_path):
     (tmp_path / "t.txt").write_text("movie_to_year\n", encoding="utf-8")
     with pytest.raises(ValueError, match="does not match"):
         Q.load_questions("1-hop", "dev", data=tmp_path, record=tmp_path / "rec.json")
+
+
+# ---------------------------------------------------------------------------- LSH
+
+def _keys(n=400, d=16, seed=0):
+    return np.random.default_rng(seed).normal(size=(n, d)).astype(np.float32)
+
+
+def test_lsh_finds_a_key_from_itself_and_reranks_exactly():
+    from phase3.lsh import MultiProbeLSH
+    keys = _keys()
+    lsh = MultiProbeLSH(keys, bits=8, tables=4, seed=0)
+    ids, n_cand = lsh.search(keys[:20], 5, probes=0)
+    assert (ids[:, 0] == np.arange(20)).all() and (n_cand >= 1).all()
+    for q, row in zip(keys[:20], ids):
+        found = row[row >= 0]
+        d = ((keys[found] - q) ** 2).sum(1)
+        assert (np.diff(d) >= 0).all()                  # nearest first among candidates
+        cand = lsh.candidates(q, 0)
+        best = cand[np.argsort(((keys[cand] - q) ** 2).sum(1), kind="stable")[:5]]
+        assert set(best) == set(found)
+
+
+def test_lsh_probes_add_the_nearest_single_bit_flips():
+    from phase3.lsh import MultiProbeLSH
+    keys = _keys()
+    lsh = MultiProbeLSH(keys, bits=6, tables=2, seed=1)
+    q = np.random.default_rng(5).normal(size=16).astype(np.float32)
+    c0, c2, call = (set(lsh.candidates(q, p).tolist()) for p in (0, 2, 6))
+    assert c0 <= c2 <= call
+    proj = lsh._project(q[None])[0]
+    codes = lsh._codes(proj[None])[0]
+    want = set()
+    for t in range(2):
+        for code in [int(codes[t])] + [int(codes[t]) ^ (1 << b) for b in range(6)]:
+            want |= set(lsh.buckets[t].get(code, np.zeros(0, int)).tolist())
+    assert call == want
+
+
+def test_lsh_pads_when_few_candidates():
+    from phase3.lsh import MultiProbeLSH
+    keys = _keys(n=10)
+    lsh = MultiProbeLSH(keys, bits=16, tables=1, seed=0)
+    ids, n_cand = lsh.search(keys[:1], 8, probes=0)
+    assert ids[0, 0] == 0 and (ids[0, n_cand[0]:] == -1).all()
+
+
+def test_lsh_with_one_bit_and_all_probes_is_exact():
+    from phase3.lsh import MultiProbeLSH
+    keys = _keys(n=50)
+    lsh = MultiProbeLSH(keys, bits=1, tables=1, seed=0)
+    ids, n_cand = lsh.search(keys[:5] + 0.01, 10, probes=1)
+    assert (n_cand == 50).all()
+    exact = np.argsort(((keys[None] - (keys[:5] + 0.01)[:, None]) ** 2).sum(-1), axis=1, kind="stable")[:, :10]
+    assert np.array_equal(ids, exact)
+
+
+def test_lsh_selection_rule():
+    spec = importlib.util.spec_from_file_location("pages_cli2", ROOT / "experiments" / "pages.py")
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    rows = [dict(bits=8, neighbour_recall_at_10=0.95, mean_candidates=900.0),
+            dict(bits=10, neighbour_recall_at_10=0.91, mean_candidates=300.0),
+            dict(bits=12, neighbour_recall_at_10=0.91, mean_candidates=300.0),
+            dict(bits=14, neighbour_recall_at_10=0.70, mean_candidates=50.0)]
+    assert cli.select_lsh(rows)["bits"] == 10                       # fewest candidates, then grid order
+    assert cli.select_lsh(rows, target=0.99)["bits"] == 8           # none reaches: highest recall
+    assert cli.neighbour_recall(np.array([[1, 2, -1]]), np.array([[2, 3, 1]])) == pytest.approx(2 / 3)
+    assert len(cli.LSH_GRID) == 60

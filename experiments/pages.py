@@ -3,11 +3,21 @@
     python experiments/pages.py build              # runs/phase3/pages/ + results/phase3/pages/store.json
     python experiments/pages.py recall --split dev # runs/phase3/pages/recall_dev.json
     python experiments/pages.py choose             # results/phase3/pages/{recall_dev,faiss_query_set}.json
+    python experiments/pages.py lsh --split dev    # results/phase3/pages/lsh_dev.json
 
 Protocol: notes/protocol.md, tenth note of 2026-11-30. Every command refuses uncommitted code and
 records the commit. `recall` takes train or dev only; its step sequences come from the qtype labels (an
 oracle encoder), so its numbers are diagnostics, not the gate. `choose` picks, per hop count, the
 FAISS query set with the highest dev recall@10 (ties to the earlier set) and is written once.
+
+`lsh` (plan, Jan 7; reported only) uses FAISS's chosen query sets and the same keys:
+  * Selection, on 2,000 of the split's query vectors (seed 0): every setting of bits {8..16 step 2},
+    tables {4, 8, 16}, probes {0, 2, 4, 8} is scored by neighbour recall@10, the share of the exact
+    flat index's 10 nearest pages that it returns. Chosen: among settings with mean neighbour
+    recall@10 >= 0.90, the fewest mean candidates examined (ties: grid order); if none reaches 0.90,
+    the highest neighbour recall.
+  * The chosen setting then gives gold-path recall@k on the whole split, next to FAISS's, and lookup
+    time per query vector for both, one vector at a time on one thread (LSH is Python, FAISS C++).
 """
 from __future__ import annotations
 
@@ -215,6 +225,121 @@ def choose(args) -> None:
         print(hop, "->", c["query_set"], c["recall_at_10"])
 
 
+# ---------------------------------------------------------------------------- LSH
+
+LSH_GRID = [dict(bits=b, tables=t, probes=p) for b in (8, 10, 12, 14, 16) for t in (4, 8, 16) for p in (0, 2, 4, 8)]
+LSH_SAMPLE, LSH_TARGET, LSH_TIMING = 2000, 0.90, 1000
+
+
+def select_lsh(results: list[dict], target: float = LSH_TARGET) -> dict:
+    """Fewest mean candidates among settings reaching `target` neighbour recall@10 (grid order breaks
+    ties); else the highest neighbour recall."""
+    ok = [r for r in results if r["neighbour_recall_at_10"] >= target]
+    if ok:
+        return min(ok, key=lambda r: r["mean_candidates"])
+    return max(results, key=lambda r: r["neighbour_recall_at_10"])
+
+
+def neighbour_recall(approx: np.ndarray, exact: np.ndarray) -> float:
+    return float(np.mean([len(set(a[a >= 0]) & set(e)) / len(e) for a, e in zip(approx, exact)]))
+
+
+def lsh(args) -> None:
+    import faiss
+
+    from phase3.lsh import MultiProbeLSH
+    commit = clean_commit(args.allow_dirty)
+    store = P.read_store(Path(args.store))
+    kb = load_data().kb
+    choice = json.loads((RESULTS / "faiss_query_set.json").read_text(encoding="utf-8"))["choice"]
+    rotations, states = store.rotations(), np.asarray(store.states)
+    keys = P.page_keys(store)
+    index = P.flat_index(keys)
+    kb_adj = P.relation_adjacency(kb.triples)
+    kmax = max(KS)
+    per_hop = {}
+    for hop in HOPS:
+        qs = resolve(load_questions(hop, args.split), kb)
+        if args.limit:
+            qs = qs[:args.limit]
+        ok = np.array([t >= 0 and bool(g) and P.gold_path_exists(kb_adj, t, [r for r, _ in s], g) for t, g, s in qs])
+        qset = choice[hop]["query_set"]
+        vecs = [P.query_vectors(P.predicted_states(states, rotations, t, s), qset) if t >= 0 else np.zeros((0, keys.shape[1]))
+                for t, _, s in qs]
+        per_hop[hop] = dict(qs=qs, ok=ok, vecs=vecs, qset=qset)
+    pool = np.concatenate([v for h in per_hop.values() for v in h["vecs"]]).astype(np.float32)
+    rng = np.random.default_rng(0)
+    sample = pool[rng.choice(len(pool), size=min(LSH_SAMPLE, len(pool)), replace=False)]
+    _, exact10 = index.search(sample, GATE_K)
+
+    t0 = time.time()
+    grid, built = [], {}
+    for g in LSH_GRID:
+        key = (g["bits"], g["tables"])
+        if key not in built:
+            built = {key: MultiProbeLSH(keys, g["bits"], g["tables"], seed=0)}
+        ids, n_cand = built[key].search(sample, GATE_K, g["probes"])
+        grid.append(dict(g, neighbour_recall_at_10=neighbour_recall(ids, exact10), mean_candidates=float(n_cand.mean())))
+    best = select_lsh(grid)
+    print(f"selection over {len(grid)} settings on {len(sample):,} vectors ({time.time() - t0:.0f} s): "
+          f"bits {best['bits']}, tables {best['tables']}, probes {best['probes']}, neighbour recall@10 "
+          f"{best['neighbour_recall_at_10']:.3f}, {best['mean_candidates']:.0f} candidates", flush=True)
+    table = MultiProbeLSH(keys, best["bits"], best["tables"], seed=0)
+
+    report = dict(rules=RULES, split=args.split, steps="oracle: the split's qtype labels", reported_only=True,
+                  selection=dict(sample=len(sample), seed=0, target=LSH_TARGET, grid=grid, chosen=best),
+                  ks=list(KS), hops={})
+    for hop, h in per_hop.items():
+        t0 = time.time()
+        qs, ok, vecs = h["qs"], h["ok"], h["vecs"]
+        flat = np.concatenate(vecs).astype(np.float32)
+        lsh_nn, _ = table.search(flat, kmax, best["probes"])
+        _, exact_nn = index.search(flat, kmax)
+        n = len(qs)
+        rec = {name: {k: np.zeros(n, bool) for k in KS} for name in ("lsh", "faiss")}
+        pos = 0
+        for i, ((t, g, s), v) in enumerate(zip(qs, vecs)):
+            rows = slice(pos, pos + len(v))
+            pos += len(v)
+            if not ok[i]:
+                continue
+            rel = [r for r, _ in s]
+            for k in KS:
+                rec["lsh"][k][i] = P.has_gold_path(store.union(P.take_pages(lsh_nn[rows], k)), t, rel, g)
+                rec["faiss"][k][i] = P.has_gold_path(store.union(P.take_pages(exact_nn[rows], k)), t, rel, g)
+        report["hops"][hop] = dict(
+            questions=n, query_set=h["qset"], no_gold_path_in_kb=int((~ok).sum()),
+            recall={name: {str(k): float(rec[name][k].mean()) for k in KS} for name in rec},
+            neighbour_recall_at_10=neighbour_recall(lsh_nn[:, :GATE_K], exact_nn[:, :GATE_K]),
+            seconds=round(time.time() - t0, 1))
+        r = report["hops"][hop]
+        print(f"{hop}: recall@10 LSH {r['recall']['lsh']['10']:.4f}, FAISS {r['recall']['faiss']['10']:.4f}; "
+              f"neighbour recall@10 {r['neighbour_recall_at_10']:.3f}", flush=True)
+
+    faiss.omp_set_num_threads(1)
+    timing = sample[:LSH_TIMING]
+    times = {"faiss": [], "lsh": []}
+    for q in timing:
+        t0 = time.perf_counter()
+        index.search(q[None], kmax)
+        times["faiss"].append(time.perf_counter() - t0)
+        t0 = time.perf_counter()
+        table.search(q[None], kmax, best["probes"])
+        times["lsh"].append(time.perf_counter() - t0)
+    report["lookup_time_us"] = {name: dict(median=float(np.median(v) * 1e6), mean=float(np.mean(v) * 1e6))
+                                for name, v in times.items()}
+    report["lookup_time_note"] = (f"{len(timing)} query vectors, one at a time, k = {kmax}, one thread; LSH is "
+                                  "Python + NumPy (hash, probe, exact re-rank), FAISS is the C++ flat index")
+    lt = report["lookup_time_us"]
+    print(f"lookup per vector (median): FAISS {lt['faiss']['median']:.0f} us, LSH {lt['lsh']['median']:.0f} us")
+    report.update(code=dict(commit=commit), limit=args.limit, versions=versions(), created=time.strftime("%Y-%m-%d %H:%M:%S"))
+    out = Path(args.store) / f"lsh_{args.split}{'_limit' + str(args.limit) if args.limit else ''}.json"
+    out.write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
+    if args.split == "dev" and not args.limit and not args.allow_dirty:
+        write_once(RESULTS / "lsh_dev.json", report)
+    print("wrote", out.name)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -229,8 +354,13 @@ def main() -> None:
     r.add_argument("--allow-dirty", action="store_true", help="dry runs only")
     c = sub.add_parser("choose")
     c.add_argument("--store", default=str(STORE))
+    s = sub.add_parser("lsh")
+    s.add_argument("--split", required=True, choices=("train", "dev"))
+    s.add_argument("--store", default=str(STORE))
+    s.add_argument("--limit", type=int, default=0, help="first N questions per hop (dry runs)")
+    s.add_argument("--allow-dirty", action="store_true", help="dry runs only")
     args = ap.parse_args()
-    {"build": build, "recall": recall, "choose": choose}[args.cmd](args)
+    {"build": build, "recall": recall, "choose": choose, "lsh": lsh}[args.cmd](args)
 
 
 if __name__ == "__main__":
