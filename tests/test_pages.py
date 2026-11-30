@@ -187,6 +187,22 @@ def test_gold_path_needs_the_relation_sequence_in_either_direction():
     assert not P.has_gold_path(t[:1], 10, [0, 1], [2])  # edge missing
 
 
+def test_gold_path_visits_no_entity_twice():
+    # movie 0 starred actor 1 (r0), released in year 2 (r1); movie 3 also starred 1, released in 4
+    t = np.array([[0, 0, 1], [0, 1, 2], [3, 0, 1], [3, 1, 4]])
+    seq = [0, 0, 1]                                     # movie_to_actor_to_movie_to_year
+    assert not P.has_gold_path(t, 0, seq, [2])          # 0 -> 1 -> back to 0 -> 2: a walk, not a path
+    assert P.has_gold_path(t, 0, seq, [4])              # 0 -> 1 -> 3 -> 4
+    assert not P.has_gold_path(t[:2], 0, seq, [2, 4])   # one page around the topic: no 3-hop path
+    loop = np.array([[5, 2, 5]])
+    assert not P.has_gold_path(loop, 5, [2], [5])       # a self-loop puts the topic twice
+    # back to the topic through a different relation is still a revisit
+    t2 = np.array([[0, 0, 1], [0, 1, 1], [0, 2, 7]])
+    assert not P.has_gold_path(t2, 0, [0, 1, 2], [7])
+    adj = P.relation_adjacency(t)
+    assert P.gold_path_exists(adj, 0, seq, [4]) and not P.gold_path_exists(adj, 0, seq, [2])
+
+
 def test_query_vectors():
     x = np.arange(12.0).reshape(4, 3)  # h = 3
     assert len(P.query_vectors(x, "a")) == 1 and len(P.query_vectors(x, "b")) == 3 and len(P.query_vectors(x, "c")) == 4

@@ -33,7 +33,7 @@ WEIGHTS_RECORD = ROOT / "results/phase3/retrain/weights.json"
 RETRAIN_RECORD = ROOT / "results/phase3/retrain/cayley.json"
 KS = (1, 5, 10, 20, 50)
 GATE_K = 10
-RULES = "notes/protocol.md, tenth note of 2026-11-30"
+RULES = "notes/protocol.md, tenth and twelfth notes of 2026-11-30"
 
 
 def git(*args: str) -> str:
@@ -136,14 +136,16 @@ def recall(args) -> None:
     index = P.flat_index(P.page_keys(store))
     print(f"keys and flat index: {time.time() - t0:.0f} s", flush=True)
     kmax = max(KS)
-    report = dict(rules=RULES, split=args.split, steps="oracle: the split's qtype labels", ks=list(KS), hops={})
+    report = dict(rules=RULES, split=args.split, steps="oracle: the split's qtype labels",
+                  gold_path="a path: no entity twice (twelfth note)", ks=list(KS), hops={})
+    kb_adj = P.relation_adjacency(kb.triples)
     for hop in HOPS:
         t0 = time.time()
         qs = resolve(load_questions(hop, args.split), kb)
         if args.limit:
             qs = qs[:args.limit]
         n = len(qs)
-        ok = np.array([t >= 0 and bool(g) and P.has_gold_path(kb.triples, t, [r for r, _ in s], g) for t, g, s in qs])
+        ok = np.array([t >= 0 and bool(g) and P.gold_path_exists(kb_adj, t, [r for r, _ in s], g) for t, g, s in qs])
         xs = [P.predicted_states(states, rotations, t, s) if t >= 0 else None for t, _, s in qs]
         page = {k: np.zeros(n, bool) for k in KS}
         loaded = {k: np.zeros(n, np.int64) for k in KS}

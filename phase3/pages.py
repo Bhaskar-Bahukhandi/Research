@@ -261,13 +261,32 @@ def faiss_pages(index, queries: np.ndarray, k: int) -> list[int]:
 
 # ---------------------------------------------------------------------------- recall
 
+def relation_adjacency(triples: np.ndarray, relations=None) -> dict:
+    """{r: {e: set of entities joined to e by a triple of relation r, in either direction}}."""
+    triples = np.asarray(triples)
+    keep = slice(None) if relations is None else np.isin(triples[:, 1], list(relations))
+    adj: dict = {}
+    for h, r, t in triples[keep].tolist():
+        a = adj.setdefault(r, {})
+        a.setdefault(h, set()).add(t)
+        a.setdefault(t, set()).add(h)
+    return adj
+
+
+def gold_path_exists(adj: dict, topic: int, relation_sequence, gold) -> bool:
+    """A path topic = e_0, e_1, ..., e_h with e_h in gold, no entity twice, whose j-th edge is a triple
+    of relation r_j in either direction (ninth note; twelfth note: a path, not a walk)."""
+    gold = {int(g) for g in gold}
+    seq = list(relation_sequence)
+
+    def extend(path: tuple, j: int) -> bool:
+        if j == len(seq):
+            return path[-1] in gold
+        return any(e not in path and extend(path + (e,), j + 1)
+                   for e in adj.get(seq[j], {}).get(path[-1], ()))
+    return extend((int(topic),), 0)
+
+
 def has_gold_path(triples: np.ndarray, topic: int, relation_sequence, gold) -> bool:
-    """A walk topic = e_0, ..., e_h in `triples` with e_h in gold, whose j-th edge has relation r_j
-    in either direction (ninth note)."""
-    front = np.array([topic])
-    for r in relation_sequence:
-        rows = triples[triples[:, 1] == r]
-        front = np.unique(np.concatenate([rows[np.isin(rows[:, 0], front), 2], rows[np.isin(rows[:, 2], front), 0]]))
-        if not len(front):
-            return False
-    return bool(np.isin(front, np.asarray(list(gold))).any())
+    """gold_path_exists over the given triples (e.g. the union of retrieved pages)."""
+    return gold_path_exists(relation_adjacency(triples, set(relation_sequence)), topic, relation_sequence, gold)

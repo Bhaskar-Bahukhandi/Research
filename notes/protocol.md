@@ -732,6 +732,33 @@ Each change keeps the original value visible.
     - a `recall` smoke test on the first 300 **train** questions of each hop count.
   - **Unchanged:** everything else in the tenth note.
 
+- **2026-11-30, twelfth note: a gold answer path is a path, not a walk.** This corrects the tenth note's definition after the first dev recall. No test question has been read. Approved by me on 30 Nov 2026.
+  - **What went wrong:**
+    - The ninth note asked for "a path from the topic entity to a gold answer". The tenth note wrote it as a walk, which may visit an entity twice.
+    - Example: for `movie_to_actor_to_movie_to_year`, the walk topic → actor → topic → year counts whenever the topic's own year is a gold answer. All of that walk's edges sit on the topic's own page.
+    - So recall overstated what was retrieved. On dev, the topic's single page gave a 3-hop recall@1 of 0.371.
+  - **The corrected definition:**
+    - A gold answer path is e₀ = topic entity, e₁, …, e_h, with e_h a gold answer and **no entity appearing twice**.
+    - The j-th edge is a triple of relation r_j between e_{j−1} and e_j, in either direction. The relation sequence follows the label, as before.
+    - This also matches MetaQA's own answers: on train, every 2-hop question's gold set equals the entities that its label reaches, minus the topic.
+  - **What it costs:** on train, against the full `kb.txt`, the questions that have a gold walk but no gold path are:
+    - 1-hop: 12 of 96,106, all where the answer is the topic itself through a self-loop;
+    - 2-hop: 34 of 118,980;
+    - 3-hop: 2,908 of 114,196 (2.5%).
+    Such questions count as not recalled for every system, and their number is reported (`no_gold_path_in_kb`).
+  - **The superseded run:**
+    - **What it was:** dev recall under the walk definition, run at `d15a317`, and the FAISS query sets chosen from it: c for 1-hop, a for 2-hop, c for 3-hop.
+    - **Where it is:** moved uncommitted to `runs/phase3/pages/superseded/`. Neither is a record.
+    - **Its recall@10, pages vs the chosen FAISS set:**
+      - 1-hop: 1.000 vs 0.921
+      - 2-hop: 0.9988 vs 0.9888
+      - 3-hop: 0.9996 vs 0.736
+    - **What happens next:** dev recall and the query-set choice are run again under this definition, and only that run is recorded.
+  - **Unchanged:**
+    - The page format and the store, `results/phase3/pages/store.json`.
+    - The page system's loading. It still ranks every entity reached, the topic included. For a step followed by its reverse (actor, then back to a movie), the predicted state returns exactly to x₀, because each U_r is orthogonal. This holds for both systems: FAISS's query sets (b) and (c) then repeat x₀.
+    - FAISS, the choice rule, the gate.
+
 ## G2 (H2) in full
 
 **Hypothesis H2.** The holonomy defect of learned relation rotations carries information about whether a triple is true that is not already in RotatE's score or in the untyped graph structure around the triple.
