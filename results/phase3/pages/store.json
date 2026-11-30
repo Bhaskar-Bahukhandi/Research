@@ -1,0 +1,116 @@
+{
+ "rules": "notes/protocol.md, tenth note of 2026-11-30",
+ "page_size": 64,
+ "rank": 8,
+ "counts": {
+  "pages": 43791,
+  "triple_slots": 267153,
+  "kb_triples": 133582,
+  "self_loops": 11,
+  "entities": 43234,
+  "entities_with_several_pages": 144,
+  "max_pages_per_entity": 66,
+  "page_triples_median": 4.0,
+  "full_pages": 560
+ },
+ "note_on_counts": "Each triple is on its head's and its tail's pages, except a self-loop, which touches its anchor once and is stored once; so triple_slots = 2 x kb_triples - self_loops. The tenth note's 267,164 was the degree sum, which counts the 11 self-loops twice.",
+ "sources": {
+  "kb_triples_sha256": "969d373b0ce8abfcbd7860445303f5cd28e15a60c7122d668082e9d3ee2e13f3",
+  "data_code_commit": "e840c9e546391cf431c84073a94d6330951eefcd",
+  "weights_raw_sha256": "a8f0c149248989583af550448df285ea92af14c4f83644ff6c113088ac57812f",
+  "weights": "results/phase3/retrain/weights.json"
+ },
+ "code": {
+  "commit": "f4504b9645a020a9960e1e29ea832de0efbe927f"
+ },
+ "versions": {
+  "python": "3.13.7",
+  "numpy": "2.3.3",
+  "torch": "2.8.0+cpu",
+  "faiss": "1.16.0"
+ },
+ "created": "2026-11-30 19:27:03",
+ "arrays": {
+  "anchor": {
+   "file": "anchor.npy",
+   "shape": [
+    43791
+   ],
+   "dtype": "int32",
+   "bytes": 175292,
+   "sha256": "888d40f2c4a4edc59055759f672accbd8835f193c339fcea57ecd3b60e32cc66"
+  },
+  "offsets": {
+   "file": "offsets.npy",
+   "shape": [
+    43792
+   ],
+   "dtype": "int64",
+   "bytes": 350464,
+   "sha256": "fcf3001505f0d95f80f8c7e3fe6178fa3de7dec3cd365a370213f6c41d783ce8"
+  },
+  "triples": {
+   "file": "triples.npy",
+   "shape": [
+    267153,
+    3
+   ],
+   "dtype": "int32",
+   "bytes": 3205964,
+   "sha256": "e98a01ee5a6c2da892411995967c076e6dde04fb6ec98a4d53459c85d6874896"
+  },
+  "entity_pages": {
+   "file": "entity_pages.npy",
+   "shape": [
+    43235
+   ],
+   "dtype": "int64",
+   "bytes": 346008,
+   "sha256": "d500893f0b69f49ea11656629e18af7fc5047b182f935faf39511956373fcdc4"
+  },
+  "relation_mask": {
+   "file": "relation_mask.npy",
+   "shape": [
+    43791
+   ],
+   "dtype": "int64",
+   "bytes": 350456,
+   "sha256": "139b413f5a2c4de54d8f8ac75f9c6d540103222450f2c2fedb69186466acb7b7"
+  },
+  "states": {
+   "file": "states.npy",
+   "shape": [
+    43234,
+    128
+   ],
+   "dtype": "float32",
+   "bytes": 22135936,
+   "sha256": "bf87e587d55a8eb10e43e5c109d6118f99c1af0b0f05cdf8d72966a10b6bcbc3"
+  },
+  "U": {
+   "file": "U.npy",
+   "shape": [
+    9,
+    2,
+    64,
+    8
+   ],
+   "dtype": "float32",
+   "bytes": 36992,
+   "sha256": "edb6d13fb4159af01cfd1fd4248aeef28c6632db58de4402ee67a09354003a7b"
+  },
+  "V": {
+   "file": "V.npy",
+   "shape": [
+    9,
+    2,
+    64,
+    8
+   ],
+   "dtype": "float32",
+   "bytes": 36992,
+   "sha256": "4dae79453b65c221ea55a8cde1f2c35a55f483f442320a8635c3f16748587f83"
+  }
+ },
+ "bytes_on_disk": 26638104
+}
