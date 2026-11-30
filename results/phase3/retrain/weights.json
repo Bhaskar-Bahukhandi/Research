@@ -1,0 +1,15 @@
+{
+ "about": "The weights of the Phase 3 page retrain (notes/protocol.md, eighth note of 2026-11-30). The weights file is not committed (git-ignored, about 22 MB); this records how to recognise it.",
+ "record": "results/phase3/retrain/cayley.json (the Kaggle run's record, copied unchanged)",
+ "weights": {
+  "file": "runs/phase3/retrain/cayley.pt",
+  "bytes": 22211544,
+  "sha256": "a8f0c149248989583af550448df285ea92af14c4f83644ff6c113088ac57812f"
+ },
+ "correction": "cayley.json's weights.sha256 (b84f8267f400d8a6002a5d994fc7708933c0c9f71bd2482c816ec6411270b695) is not a plain SHA-256: the retrain hashed the weights with rtvm.g2search.file_sha256, which reads CRLF as LF and is meant for text files. That value equals file_sha256 of the file above, so the file is the one the run saved. The sha256 here is of the raw bytes. Later records hash weights by their raw bytes (experiments/bakeoff.py binary_sha256).",
+ "local_check": {
+  "what": "the weights loaded on CPU and scored again on V_select",
+  "v_select_mrr": 0.9215420793276554,
+  "equals_record": true
+ }
+}

@@ -191,6 +191,13 @@ def decide(args) -> None:
     print(f"means {mean}; qualifies {qualifies}; chosen: {chosen}")
 
 
+def binary_sha256(path: str | Path) -> str:
+    """SHA-256 of a file's raw bytes. For weights and other binary files: bakeoff.file_sha256 reads
+    CRLF as LF, which is right for text files across checkouts but changes the hash of a binary."""
+    from phase3.metaqa import sha256_bytes
+    return sha256_bytes(Path(path).read_bytes())
+
+
 def retrain_spec(decision: dict, root: str | Path = ROOT) -> tuple[str, int, dict, float]:
     """(candidate, trial, values, V_select floor) for the retrain, from a decision record.
 
@@ -251,7 +258,7 @@ def retrain(args) -> None:
         torch.save(model.state_dict(), weights)
         ev = bakeoff.evaluate(c, model, data.v_select, data)
         ev.pop("ranks")
-        res.update(weights=dict(file=weights.name, sha256=bakeoff.file_sha256(weights)),
+        res.update(weights=dict(file=weights.name, bytes=weights.stat().st_size, sha256=binary_sha256(weights)),
                    check=dict(v_select=ev, floor=floor, passed=bool(res["loss_finite"] and ev["mrr"] >= floor),
                               note="V_select triples are training data here: a check, not a measure of quality"))
         log(f"done: V_select MRR {ev['mrr']:.4f} (floor {floor:.4f}): check "

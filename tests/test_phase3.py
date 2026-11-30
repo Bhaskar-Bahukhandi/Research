@@ -296,3 +296,12 @@ def test_train_fixed_resume_equals_uninterrupted(tmp_path):
     with pytest.raises(ValueError):                                     # other triples: another run
         bakeoff.train_fixed("cayley", values, 3, data.train, data, 4, "cpu", tmp_path / "b.ckpt",
                             log=lambda m: None)
+
+
+def test_weights_are_hashed_by_their_raw_bytes(tmp_path):
+    import hashlib
+    from rtvm.g2search import file_sha256
+    blob = bytes(range(256)) * 4 + b"\r\n\x00\r\n"
+    (tmp_path / "w.pt").write_bytes(blob)
+    h = _module("bakeoff").binary_sha256(tmp_path / "w.pt")
+    assert h == hashlib.sha256(blob).hexdigest() != file_sha256(tmp_path / "w.pt")
