@@ -233,3 +233,66 @@ def test_checkpoint_of_another_run_is_refused(tmp_path):
     bakeoff.train("cayley", values, 0, data, "cpu", tmp_path / "a.ckpt", log=lambda m: None)
     with pytest.raises(ValueError):
         bakeoff.train("cayley", values, 1, data, "cpu", tmp_path / "a.ckpt", log=lambda m: None)
+
+
+# ---------------------------------------------------------------- the retrain (eighth note of 2026-11-30)
+
+def test_retrain_spec_follows_the_eighth_note():
+    import json
+    mod = _module("bakeoff")
+    assert (mod.RETRAIN_EPOCHS, mod.RETRAIN_SEED) == (630, 0)
+    decision = json.loads(mod.DECISION.read_text(encoding="utf-8"))
+    c, trial, values, floor = mod.retrain_spec(decision)
+    assert (c, trial) == ("cayley", 16) and values["rank"] == 8
+    assert floor == decision["runs"]["cayley"]["0"]["mrr"] and round(floor, 4) == 0.3008
+    from phase3 import bakeoff
+    assert values == bakeoff.trials("cayley", ROOT)[16]
+    bad = json.loads(json.dumps(decision))
+    bad["runs"]["cayley"]["0"]["run"] = "cayley/seed_1"
+    with pytest.raises(SystemExit):
+        mod.retrain_spec(bad)
+
+
+@pytest.mark.parametrize("candidate", ["cayley", "rotate"])
+def test_train_fixed_runs_exactly_the_epochs_on_the_given_triples(candidate, tmp_path):
+    from phase3 import bakeoff
+    data = _toy_data(tmp_path)
+    values = _small(bakeoff.trials(candidate, ROOT)[0], eval_every=2)
+    res = bakeoff.train_fixed(candidate, values, 0, data.kb.triples, data, 5, "cpu", tmp_path / "x.ckpt",
+                              log=lambda m: None)
+    assert res["complete"] and res["loss_finite"] and res["epochs_run"] == 5
+    assert [h["epoch"] for h in res["history"]] == [2, 4, 5]
+    assert res["n_triples"] == len(data.kb.triples) > len(data.train)
+
+
+def test_cayley_trains_on_the_triples_it_is_given(tmp_path):
+    from phase3 import bakeoff
+    data = _toy_data(tmp_path)
+    values = _small(bakeoff.trials("cayley", ROOT)[0])                          # eval_every 1, 2 epochs
+    early = bakeoff.train("cayley", values, 0, data, "cpu", log=lambda m: None)  # trains on data.train
+    a = bakeoff.train_fixed("cayley", values, 0, data.train, data, 2, "cpu", log=lambda m: None)
+    b = bakeoff.train_fixed("cayley", values, 0, data.kb.triples, data, 2, "cpu", log=lambda m: None)
+    assert [h["loss"] for h in a["history"]] == [h["loss"] for h in early["history"]]   # same loop
+    assert not torch.equal(a["model"].psi, b["model"].psi)
+
+
+def test_train_fixed_resume_equals_uninterrupted(tmp_path):
+    from phase3 import bakeoff
+    data = _toy_data(tmp_path)
+    values = _small(bakeoff.trials("cayley", ROOT)[0])
+    full = bakeoff.train_fixed("cayley", values, 3, data.kb.triples, data, 4, "cpu", tmp_path / "a.ckpt",
+                               log=lambda m: None)
+    part = bakeoff.train_fixed("cayley", values, 3, data.kb.triples, data, 4, "cpu", tmp_path / "b.ckpt",
+                               log=lambda m: None, deadline=0)
+    assert not part["complete"] and part["epochs_run"] == 1
+    rest = bakeoff.train_fixed("cayley", values, 3, data.kb.triples, data, 4, "cpu", tmp_path / "b.ckpt",
+                               log=lambda m: None)
+    assert rest["history"] == full["history"]
+    for k, v in full["model"].state_dict().items():
+        assert torch.equal(v, rest["model"].state_dict()[k])
+    with pytest.raises(ValueError):                                     # other epochs: another run
+        bakeoff.train_fixed("cayley", values, 3, data.kb.triples, data, 5, "cpu", tmp_path / "b.ckpt",
+                            log=lambda m: None)
+    with pytest.raises(ValueError):                                     # other triples: another run
+        bakeoff.train_fixed("cayley", values, 3, data.train, data, 4, "cpu", tmp_path / "b.ckpt",
+                            log=lambda m: None)

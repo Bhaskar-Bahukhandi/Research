@@ -93,7 +93,8 @@ def evaluate(candidate: str, model, triples: np.ndarray, data: BakeoffData) -> d
 class _PyKEENRun:
     """RotatE or QuatE through rtvm.baselines' model definitions and PyKEEN's sLCWA loop."""
 
-    def __init__(self, values: dict, seed: int, data: BakeoffData, device: torch.device):
+    def __init__(self, values: dict, seed: int, data: BakeoffData, device: torch.device,
+                 train_triples: np.ndarray | None = None):
         from pykeen.training import SLCWATrainingLoop
         from pykeen.triples import TriplesFactory
         from pykeen.utils import set_random_seed
@@ -102,7 +103,8 @@ class _PyKEENRun:
         names = set(BaselineConfig.__dataclass_fields__)
         cfg = BaselineConfig(**{k: v for k, v in values.items() if k in names}, seed=seed)
         self.config = cfg
-        tf = TriplesFactory(mapped_triples=torch.as_tensor(data.train, dtype=torch.long),
+        tf = TriplesFactory(mapped_triples=torch.as_tensor(data.train if train_triples is None else train_triples,
+                                                           dtype=torch.long),
                             entity_to_id={e: i for i, e in enumerate(data.kb.entities)},
                             relation_to_id={r: i for i, r in enumerate(data.kb.relations)})
         self.tf = tf
@@ -134,9 +136,11 @@ class _PyKEENRun:
 class _CayleyRun:
     """B: HolonomyModel with only the single-triple NSSA term (the G2 trainer's first term)."""
 
-    def __init__(self, values: dict, seed: int, data: BakeoffData, device: torch.device):
+    def __init__(self, values: dict, seed: int, data: BakeoffData, device: torch.device,
+                 train_triples: np.ndarray | None = None):
         from rtvm.holonomy_model import HolonomyModel
         self.values, self.seed, self.data, self.device = values, seed, data, device
+        self.train_triples = data.train if train_triples is None else train_triples
         gen = torch.Generator().manual_seed(seed)
         self.model = HolonomyModel(data.kb.num_entities, data.kb.num_relations, rank=values["rank"],
                                    rotation_init=values["rotation_init"], entity_init=values["entity_init"],
@@ -158,7 +162,7 @@ class _CayleyRun:
         return nssa_loss(pos_d, neg_d, gamma=v["gamma"], temperature=v["temperature"])
 
     def train_to(self, epoch_now: int, target: int, batch_size: int) -> float:
-        train = self.data.train
+        train = self.train_triples
         total, batches = 0.0, 0
         for epoch in range(epoch_now + 1, target + 1):
             rng = np.random.default_rng([self.seed, epoch])          # per-epoch stream: resume-safe
@@ -260,6 +264,71 @@ def train(candidate: str, values: dict, seed: int, data: BakeoffData, device: st
                 train_seconds=time.time() - start, parameters=count_parameters(run.model),
                 device=torch.cuda.get_device_name(device) if device.type == "cuda" else str(device),
                 tf32_training=values["tf32"], evaluation="strict FP32",
+                versions=dict(torch=torch.__version__, cuda=torch.version.cuda, numpy=np.__version__,
+                              pykeen=pykeen.get_version()),
+                data_provenance=data.provenance, model=run.model)
+
+
+def train_fixed(candidate: str, values: dict, seed: int, triples: np.ndarray, data: BakeoffData, epochs: int,
+                device: str = "cpu", checkpoint: str | Path | None = None, log=print,
+                deadline: float | None = None) -> dict:
+    """Train one run on `triples` for exactly `epochs` epochs: no evaluation, no early stopping.
+
+    The eighth note's retrain (notes/protocol.md, 2026-11-30): the chosen candidate, its tuned
+    values and seed 0, on every knowledge-base triple, for a fixed number of epochs. The loop is the
+    same as train()'s; only the stopping rule differs. A checkpoint is written every
+    values["eval_every"] epochs, so a run cut off by `deadline` continues when called again.
+    Training stops at once if the loss is not finite (complete=False, loss_finite=False).
+    """
+    import pykeen
+
+    from rtvm.utils import count_parameters
+
+    from .metaqa import array_sha256
+    device = torch.device(device)
+    if device.type == "cuda" and device.index is not None:
+        torch.cuda.set_device(device)
+    torch.use_deterministic_algorithms(True, warn_only=True)
+    triples = np.asarray(triples, dtype=np.int64)
+    run = (_CayleyRun if candidate == "cayley" else _PyKEENRun)(values, seed, data, device, train_triples=triples)
+    key = dict(candidate=candidate, values=values, seed=seed, epochs=epochs, triples_sha256=array_sha256(triples))
+    epoch, history = 0, []
+
+    ckpt = Path(checkpoint) if checkpoint else None
+    if ckpt and ckpt.exists():
+        saved = torch.load(ckpt, map_location=device, weights_only=False)
+        if saved["key"] != key:
+            raise ValueError(f"checkpoint {ckpt} was made for a different run")
+        epoch, history = saved["epoch"], saved["history"]
+        run.load(saved["run"], epoch)
+        _set_rng_state(saved["rng"], device)
+        log(f"resumed at epoch {epoch}")
+
+    every, start = values["eval_every"], time.time()
+    first_epoch, finite = epoch, all(np.isfinite(h["loss"]) for h in history)
+    while finite and epoch < epochs:
+        target = min(epochs, (epoch // every + 1) * every)
+        t0 = time.time()
+        _set_tf32(values["tf32"])
+        loss = run.train_to(epoch, target, values["batch_size"])
+        per_epoch = (time.time() - t0) / (target - epoch)
+        epoch, finite = target, bool(np.isfinite(loss))
+        history.append(dict(epoch=target, loss=loss))
+        if ckpt:
+            ckpt.parent.mkdir(parents=True, exist_ok=True)
+            tmp = ckpt.with_suffix(".tmp")
+            torch.save(dict(key=key, run=run.state(), epoch=epoch, history=history, rng=_rng_state(device)), tmp)
+            tmp.replace(ckpt)
+        log(f"epoch {target}/{epochs}: loss {loss:.4f}  [{per_epoch:.1f} s/epoch]")
+        if deadline is not None and time.time() >= deadline:
+            break
+
+    return dict(candidate=candidate, values=values, seed=seed, epochs=epochs, epochs_run=epoch,
+                complete=finite and epoch >= epochs, loss_finite=finite, epochs_this_process=epoch - first_epoch,
+                history=history, train_seconds=time.time() - start, n_triples=len(triples),
+                triples_sha256=key["triples_sha256"], parameters=count_parameters(run.model),
+                device=torch.cuda.get_device_name(device) if device.type == "cuda" else str(device),
+                tf32_training=values["tf32"],
                 versions=dict(torch=torch.__version__, cuda=torch.version.cuda, numpy=np.__version__,
                               pykeen=pykeen.get_version()),
                 data_provenance=data.provenance, model=run.model)
