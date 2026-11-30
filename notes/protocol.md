@@ -713,6 +713,25 @@ Each change keeps the original value visible.
     - **Found on train, for the answerer note:** for 47.5% of 3-hop train questions, the set of entities that the label's walk reaches is not the gold set, even with the topic removed. MetaQA's 3-hop answers apparently exclude some reachable entities, and how is to be checked on train before Week 10. This does not affect recall, which needs one gold answer path.
   - **Unchanged:** every pre-registered rule, threshold and gate; G3's blanks (ninth note); G4's and G5's blanks are still open.
 
+- **2026-11-30, eleventh note: two corrections to the tenth note, found while writing its code.** Made before any page store is built for the record and before any dev question is read. Approved by me on 30 Nov 2026.
+  - **The test guard:**
+    - **The problem:** the tenth note's guard requires the `G3 test run` line to name the current HEAD with a clean working tree. That can never be met: the line has to be committed for the tree to be clean, and a commit cannot contain its own hash.
+    - **The corrected rule, as for G2's freeze:**
+      - the line names commit C, the code that will run on test;
+      - C must be HEAD or an ancestor of HEAD;
+      - no file outside `notes/` may differ between C and HEAD;
+      - the working tree must be clean;
+      - the last such line in the protocol counts.
+    - Implemented as `phase3.questions.check_test_allowed`, with a test that it opens for the named code and refuses a dirty tree, a code change after C, or a commit that isn't an ancestor.
+  - **The store's triple count:**
+    - The tenth note's 267,164 was the sum of entity degrees. That sum counts each of `kb.txt`'s 11 self-loops (head = tail) twice.
+    - The note's own definition stores a triple once on each page of an anchor it touches, and a self-loop touches its anchor once. So the store holds 2 × 133,582 − 11 = 267,153 triples.
+    - The page count, 43,791, is unchanged. Found in a dry build into a scratch folder; nothing was recorded.
+  - **Also recorded:** the dry runs before the code commit were these, and nothing from them goes into any record:
+    - the page build;
+    - a `recall` smoke test on the first 300 **train** questions of each hop count.
+  - **Unchanged:** everything else in the tenth note.
+
 ## G2 (H2) in full
 
 **Hypothesis H2.** The holonomy defect of learned relation rotations carries information about whether a triple is true that is not already in RotatE's score or in the untyped graph structure around the triple.
