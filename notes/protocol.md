@@ -621,6 +621,98 @@ Each change keeps the original value visible.
     - **Before Week 10's baselines:** how baseline B's context is built from retrieved facts (how many, in what order, the context length).
   - **Unchanged:** every pre-registered rule, threshold and gate; G4's and G5's blanks are still open.
 
+- **2026-11-30, tenth note: the page format, the gold-path form, the two retrieval systems, and the guard on MetaQA's test questions.** This settles the three choices the ninth note left open "before Week 9", before any page is built and before any recall is measured. Approved by me on 30 Nov 2026.
+  - **What had been looked at when this was written:**
+    - The question files are downloaded and recorded: `saved/metaqa/questions.json`, commit `2623f31`. All nine question counts equal MetaQA's README, and every qtype file has one line per question. The test and dev files were read only for size, sha256 and line count.
+    - From `kb.txt`: entity degrees (number of triples touching an entity) have median 4, 99th percentile 30 and maximum 4,176 (`Drama`). 144 of the 43,234 entities have more than 64.
+    - From the **train** files only:
+      - the qtype label set (13, 21 and 15 labels for 1-, 2- and 3-hop);
+      - two example questions per hop count;
+      - every train topic entity and every train answer is an exact `kb.txt` entity name;
+      - a path following the label's relation sequence (defined below) exists in `kb.txt` for 99.99% of 1-hop and 100% of 2- and 3-hop train questions.
+    - No dev question was looked at, and no page, key or recall exists.
+  - **Entity states and rotations:**
+    - From the retrained B (eighth note): `runs/phase3/retrain/cayley.pt`, raw sha256 `a8f0c149…` (`results/phase3/retrain/weights.json`).
+    - Entity state ψ_e: 128 reals per entity.
+    - Rotations: rank 8 Cayley block rotations U_r (2 blocks of 64), one per relation. They are computed from the stored rank-8 factors by the frozen `rtvm.rotations` code.
+    - Step s = (r, direction): moving forward applies U_r and moving backward applies U_rᵀ, matching the model's score ‖U_r ψ_h − ψ_t‖.
+  - **Page format** (plan, Jan 4):
+    - **One page per anchor entity, holding the triples that touch it.**
+      - Every `kb.txt` triple (133,582 after duplicates are removed) whose head or tail is the anchor.
+      - Sorted by relation id, then with the anchor as head before the anchor as tail, then by the other entity's id.
+      - Cut into consecutive pages of at most 64 triples.
+      - So every triple is on two pages (its head's and its tail's). The store has 43,791 pages holding 267,164 triples. The 144 entities with more than 64 triples get several pages each (`Drama`: 66).
+    - **Why this shape:**
+      - Hub entities are split rather than truncated. Truncating would make some gold paths unreachable for every system.
+      - Pages hold one hop around their anchor, not more, so a multi-hop question has to load several pages. Multi-hop loading is then a real test.
+    - **Storage:** memory-mapped `.npy` arrays:
+      - each page's anchor;
+      - page offsets;
+      - the pages' triples as `kb.txt` ids;
+      - the entity states;
+      - each relation's rank-8 factors, stored once for the whole store and not copied into pages.
+    - **Record:** a manifest with every array's sha256, the weights' raw sha256, `triples_sha256` from `saved/metaqa/manifest.json`, the page count and the size on disk. The store goes in `runs/phase3/pages/` (git-ignored) and the manifest in `results/phase3/pages/`.
+    - **Tests:** a write-then-read round trip must give identical arrays.
+  - **Gold paths (the definition the ninth note left to this note):**
+    - A qtype label is a chain of entity types, e.g. `movie_to_actor_to_movie_to_year`.
+    - Every step has a movie on one side, and the other type names the relation:
+
+      | Type | Relation |
+      | --- | --- |
+      | actor | `starred_actors` |
+      | director | `directed_by` |
+      | writer | `written_by` |
+      | year | `release_year` |
+      | genre | `has_genre` |
+      | language | `in_language` |
+      | tag, tags | `has_tags` |
+      | imdbrating | `has_imdb_rating` |
+      | imdbvotes | `has_imdb_votes` |
+
+    - movie → X is the relation forward, and X → movie is it backward.
+    - **Gold answer path:** a walk e₀ = topic entity, e₁, …, e_h, with e_h a gold answer, whose j-th edge is a triple with relation r_j between e_{j−1} and e_j.
+      - The relation sequence must follow the label.
+      - Each edge may be in either direction, as the ninth note says. Because movies are always heads in `kb.txt`, the direction matters only when two entities share a name.
+    - **Recall:** a question is recalled when the union of its retrieved pages' triples contains a gold answer path.
+    - **Questions with no gold answer path in the full `kb.txt`** count as not recalled for every system. Their number is reported per split.
+  - **The step sequence that both systems receive:**
+    - The question encoder (Week 10) outputs a step sequence s₁ … s_h, a relation and a direction per hop. h is the predicted hop count.
+    - Predicted states: x₀ = ψ_topic, and x_j = U_{s_j} x_{j−1}.
+    - In Week 9, before the encoder exists, the dev labels supply the step sequence (an oracle encoder). Every Week 9 recall is measured on dev in this way and is a diagnostic. The gate's recall uses the encoder's predicted steps on test.
+  - **The page system's loading** (plan, Jan 8), for a budget of k pages:
+    - **Level 0:** load the topic's pages that contain a triple with relation r₁ touching the topic, in page order, at most k. If none does, load the topic's first page.
+    - **Budget for the next levels:** the pages left are split as evenly as possible over levels 1 … h−1, with earlier levels taking any remainder. For example, 3-hop with one page used at level 0 gives 5 and 4. Budget a level doesn't use passes to the next level.
+    - **Level j:**
+      - The candidates are the entities reached from level j−1's loaded entities by step s_j, through triples in the loaded pages.
+      - They are ranked by ‖x_j − ψ_e‖, ties broken by entity id.
+      - In that order, each candidate's pages containing relation r_{j+1} are loaded, until the level's budget is spent.
+    - A 1-hop question loads only level 0. A question can load fewer than k pages, and the number loaded is reported.
+    - The rotations enter retrieval through the ranking at each level; that ranking is what the ablation of Jan 26 tests.
+    - This rule has no tuned settings.
+  - **The FAISS system** (plan, Jan 6):
+    - **Keys:** each page's key is the mean of the states of the distinct entities in its triples, anchor included.
+    - **Index:** an exact flat L2 index (`faiss.IndexFlatL2`, float32). The FAISS version is pinned in `requirements.txt` before any key is built.
+    - **Queries:** FAISS gets the same predicted states. Its k pages are split as evenly as possible over its query vectors, earlier ones taking any remainder. Each query takes its nearest pages not already taken, so FAISS always returns exactly k distinct pages. This is never fewer than the page system loads.
+    - **Query sets:** to give the baseline its best form, one of three query sets is chosen per hop count on dev recall@10, with the oracle step sequence:
+      - (a) x₀ only;
+      - (b) x₀ … x_{h−1}, the states whose anchor pages cover a gold path;
+      - (c) x₀ … x_h.
+      Ties go to the earlier set. The choice is recorded in a dated record before Week 10 and then fixed. The page system has nothing to choose.
+  - **LSH** (plan, Jan 7):
+    - Random-hyperplane LSH with multi-probe, implemented in `phase3/`.
+    - It uses the same keys and queries as FAISS's chosen set; its parameters (tables, bits, probes) are chosen on dev.
+    - It is reported only: recall@k and lookup time against FAISS.
+  - **Guard on MetaQA's test questions:**
+    - Every question file is read through one loader in `phase3/` (plan, Jan 11).
+    - That loader reads train and dev freely. It reads a test file only when `notes/protocol.md` contains a line `G3 test run: commit <40 hex>` naming the current HEAD, with a clean working tree.
+    - That line is added in a dated note when every Phase 3 system is final, as G2's freeze line was.
+    - Until then, the only code that has touched the test files is `experiments/metaqa_questions_record.py` (size, sha256 and line count).
+  - **Code:** `phase3/pages.py` and a command-line script in `experiments/`, both outside the frozen paths, with tests committed before any page is built.
+  - **Still open:**
+    - **Before Week 10:** how baseline B's context is built; the question encoder; the answerer.
+    - **Found on train, for the answerer note:** for 47.5% of 3-hop train questions, the set of entities that the label's walk reaches is not the gold set, even with the topic removed. MetaQA's 3-hop answers apparently exclude some reachable entities, and how is to be checked on train before Week 10. This does not affect recall, which needs one gold answer path.
+  - **Unchanged:** every pre-registered rule, threshold and gate; G3's blanks (ninth note); G4's and G5's blanks are still open.
+
 ## G2 (H2) in full
 
 **Hypothesis H2.** The holonomy defect of learned relation rotations carries information about whether a triple is true that is not already in RotatE's score or in the untyped graph structure around the triple.
