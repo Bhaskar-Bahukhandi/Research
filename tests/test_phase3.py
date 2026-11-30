@@ -305,3 +305,36 @@ def test_weights_are_hashed_by_their_raw_bytes(tmp_path):
     (tmp_path / "w.pt").write_bytes(blob)
     h = _module("bakeoff").binary_sha256(tmp_path / "w.pt")
     assert h == hashlib.sha256(blob).hexdigest() != file_sha256(tmp_path / "w.pt")
+
+
+def _toy_question_tree(tmp_path, counts, qtype_extra=0):
+    for hop, splits in counts.items():
+        for split, n in splits.items():
+            q = tmp_path / hop / "vanilla" / f"qa_{split}.txt"
+            q.parent.mkdir(parents=True, exist_ok=True)
+            q.write_bytes(b"".join(b"what is [x]\ty\n" for _ in range(n)))
+            (tmp_path / hop / f"qa_{split}_qtype.txt").write_bytes(b"movie_to_year\n" * (n + qtype_extra))
+
+
+def test_question_record_checks_counts_against_the_readme(tmp_path):
+    rec = _module("metaqa_questions_record")
+    counts = {h: {s: 3 + i for i, s in enumerate(rec.QSPLITS)} for h in rec.HOPS}
+    _toy_question_tree(tmp_path, counts)
+    files = rec.build_files(tmp_path, counts)
+    assert set(files) == {f"{h}/{s}" for h in rec.HOPS for s in rec.QSPLITS}
+    assert files["2-hop/dev"]["questions"]["lines"] == 4
+    assert files["3-hop/test"]["qtype"]["file"] == "3-hop/qa_test_qtype.txt"
+    wrong = {h: dict(v) for h, v in counts.items()}
+    wrong["3-hop"]["test"] += 1
+    with pytest.raises(ValueError, match="README says"):
+        rec.build_files(tmp_path, wrong)
+    _toy_question_tree(tmp_path, counts, qtype_extra=1)
+    with pytest.raises(ValueError, match="lines for"):
+        rec.build_files(tmp_path, counts)
+
+
+def test_question_record_covers_every_file_it_downloads():
+    rec = _module("metaqa_questions_record")
+    named = {f(h, s) for h in rec.HOPS for s in rec.QSPLITS for f in (rec.question_file, rec.qtype_file)}
+    assert named == set(rec.DRIVE) and len(named) == 18
+    assert all(sum(rec.README_COUNTS[h].values()) > 0 for h in rec.HOPS)
