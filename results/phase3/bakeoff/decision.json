@@ -1,0 +1,229 @@
+{
+ "kind": "Phase 3 page-rotation bake-off, notes/protocol.md seventh note of 2026-11-22",
+ "rule": "rotate unless another candidate's mean V_select MRR is >= 0.01 above rotate's mean and each of its seeds is above rotate's mean; if both qualify, the higher mean",
+ "mean_v_select_mrr": {
+  "rotate": 0.2749340312307504,
+  "cayley": 0.29973779295111086,
+  "quate": 0.2537078659638151
+ },
+ "qualifies": {
+  "cayley": true,
+  "quate": false
+ },
+ "chosen": "cayley",
+ "runs": {
+  "rotate": {
+   "0": {
+    "mrr": 0.27737372476270794,
+    "hits_at_1": 0.21521304926764315,
+    "hits_at_10": 0.3935585885486019,
+    "n_ranks": 12016,
+    "mrr_per_relation": {
+     "directed_by": 0.5548815194854458,
+     "has_genre": 0.2775765092262361,
+     "has_imdb_rating": 0.4226275159403654,
+     "has_imdb_votes": 0.3552688834040581,
+     "has_tags": 0.25771614739331866,
+     "in_language": 0.3521539787053759,
+     "release_year": 0.057969140635566845,
+     "starred_actors": 0.15786174568727196,
+     "written_by": 0.5030696730197456
+    },
+    "run": "rotate/trial_02",
+    "seed": 0,
+    "rank": null,
+    "train_seconds": 3520.657408952713,
+    "best_v_tune_mrr": 0.26681297825328315
+   },
+   "1": {
+    "mrr": 0.2759891954587569,
+    "hits_at_1": 0.21438082556591212,
+    "hits_at_10": 0.3918941411451398,
+    "n_ranks": 12016,
+    "mrr_per_relation": {
+     "directed_by": 0.5566187334747373,
+     "has_genre": 0.2762956926905612,
+     "has_imdb_rating": 0.3294986057481735,
+     "has_imdb_votes": 0.33413040747085576,
+     "has_tags": 0.2551015045411739,
+     "in_language": 0.3711301894466485,
+     "release_year": 0.06424474014838624,
+     "starred_actors": 0.1490938153732826,
+     "written_by": 0.502447651567435
+    },
+    "run": "rotate/seed_1",
+    "seed": 1,
+    "rank": null,
+    "train_seconds": 2342.8100774288177,
+    "best_v_tune_mrr": 0.26277361915124114
+   },
+   "2": {
+    "mrr": 0.2714391734707863,
+    "hits_at_1": 0.21188415446071904,
+    "hits_at_10": 0.3850699067909454,
+    "n_ranks": 12016,
+    "mrr_per_relation": {
+     "directed_by": 0.562816163583639,
+     "has_genre": 0.2648003964460449,
+     "has_imdb_rating": 0.3876780233983829,
+     "has_imdb_votes": 0.279493694133412,
+     "has_tags": 0.2497670891228519,
+     "in_language": 0.3528602045744644,
+     "release_year": 0.05352929123051753,
+     "starred_actors": 0.14842614558480158,
+     "written_by": 0.49825226202361167
+    },
+    "run": "rotate/seed_2",
+    "seed": 2,
+    "rank": null,
+    "train_seconds": 2873.5858924388885,
+    "best_v_tune_mrr": 0.2638916738677695
+   }
+  },
+  "cayley": {
+   "0": {
+    "mrr": 0.3007598406394349,
+    "hits_at_1": 0.23468708388814913,
+    "hits_at_10": 0.42551597869507324,
+    "n_ranks": 12016,
+    "mrr_per_relation": {
+     "directed_by": 0.5802989439821571,
+     "has_genre": 0.3255153662322361,
+     "has_imdb_rating": 0.31539859897854283,
+     "has_imdb_votes": 0.26767003566051856,
+     "has_tags": 0.2822701513059618,
+     "in_language": 0.40031009674176515,
+     "release_year": 0.06461588965031775,
+     "starred_actors": 0.17735227761984482,
+     "written_by": 0.5218375462436349
+    },
+    "run": "cayley/trial_16",
+    "seed": 0,
+    "rank": 8,
+    "train_seconds": 4583.535714149475,
+    "best_v_tune_mrr": 0.29017285337390564
+   },
+   "1": {
+    "mrr": 0.30025912174372,
+    "hits_at_1": 0.2338548601864181,
+    "hits_at_10": 0.425349533954727,
+    "n_ranks": 12016,
+    "mrr_per_relation": {
+     "directed_by": 0.5776778514620142,
+     "has_genre": 0.32696214732157136,
+     "has_imdb_rating": 0.3257038949708463,
+     "has_imdb_votes": 0.19340330072075015,
+     "has_tags": 0.2804369844526199,
+     "in_language": 0.39494889231637165,
+     "release_year": 0.06328800796857703,
+     "starred_actors": 0.17848364927791222,
+     "written_by": 0.5236103734754475
+    },
+    "run": "cayley/seed_1",
+    "seed": 1,
+    "rank": 8,
+    "train_seconds": 4520.793588638306,
+    "best_v_tune_mrr": 0.28978235675874425
+   },
+   "2": {
+    "mrr": 0.2981944164701777,
+    "hits_at_1": 0.23285619174434088,
+    "hits_at_10": 0.4232689747003995,
+    "n_ranks": 12016,
+    "mrr_per_relation": {
+     "directed_by": 0.5719001590799415,
+     "has_genre": 0.3192737851465543,
+     "has_imdb_rating": 0.27366055989037397,
+     "has_imdb_votes": 0.23841738308371055,
+     "has_tags": 0.2806033271675083,
+     "in_language": 0.4045228496842341,
+     "release_year": 0.06654317073325645,
+     "starred_actors": 0.17451506708122957,
+     "written_by": 0.5220179075489346
+    },
+    "run": "cayley/seed_2",
+    "seed": 2,
+    "rank": 8,
+    "train_seconds": 3337.7637860774994,
+    "best_v_tune_mrr": 0.2857580897827057
+   }
+  },
+  "quate": {
+   "0": {
+    "mrr": 0.2555511343902324,
+    "hits_at_1": 0.1942410119840213,
+    "hits_at_10": 0.37466711051930757,
+    "n_ranks": 12016,
+    "mrr_per_relation": {
+     "directed_by": 0.5633717538594878,
+     "has_genre": 0.311087239163799,
+     "has_imdb_rating": 0.14993166302532895,
+     "has_imdb_votes": 0.05460062835531045,
+     "has_tags": 0.21114853577603415,
+     "in_language": 0.2668805241264552,
+     "release_year": 0.042255438981102914,
+     "starred_actors": 0.12120449079351718,
+     "written_by": 0.48557586839470673
+    },
+    "run": "quate/trial_15",
+    "seed": 0,
+    "rank": null,
+    "train_seconds": 2185.5679693222046,
+    "best_v_tune_mrr": 0.24618632570898502
+   },
+   "1": {
+    "mrr": 0.25685953512215354,
+    "hits_at_1": 0.197237017310253,
+    "hits_at_10": 0.3713382157123835,
+    "n_ranks": 12016,
+    "mrr_per_relation": {
+     "directed_by": 0.5680862910620095,
+     "has_genre": 0.3102816439094885,
+     "has_imdb_rating": 0.09081034867819081,
+     "has_imdb_votes": 0.03545940020883226,
+     "has_tags": 0.21760181293547196,
+     "in_language": 0.25875779563326395,
+     "release_year": 0.03877937048167442,
+     "starred_actors": 0.1219052568841981,
+     "written_by": 0.4873164937046358
+    },
+    "run": "quate/seed_1",
+    "seed": 1,
+    "rank": null,
+    "train_seconds": 3570.519437789917,
+    "best_v_tune_mrr": 0.24832723366898116
+   },
+   "2": {
+    "mrr": 0.2487129283790593,
+    "hits_at_1": 0.18891478029294273,
+    "hits_at_10": 0.3673435419440746,
+    "n_ranks": 12016,
+    "mrr_per_relation": {
+     "directed_by": 0.5640001499792117,
+     "has_genre": 0.3151668077411679,
+     "has_imdb_rating": 0.1421766133439743,
+     "has_imdb_votes": 0.007028671351081859,
+     "has_tags": 0.1959837424260359,
+     "in_language": 0.2577142630227884,
+     "release_year": 0.037459263277849666,
+     "starred_actors": 0.11203676376183158,
+     "written_by": 0.47813634517723064
+    },
+    "run": "quate/seed_2",
+    "seed": 2,
+    "rank": null,
+    "train_seconds": 2955.970380306244,
+    "best_v_tune_mrr": 0.24085097139030476
+   }
+  }
+ },
+ "data_provenance": {
+  "manifest_sha256": "1216542186a0668703f82c2f7d1b201576162c47e51cbc2860a444c97ea1360b",
+  "data_code_commit": "e840c9e546391cf431c84073a94d6330951eefcd"
+ },
+ "git": {
+  "commit": "e73600fda48ec076d28b5029410dd76cebe0d1bb",
+  "dirty": false
+ },
+ "created": "2026-11-30 01:13:57"
+}

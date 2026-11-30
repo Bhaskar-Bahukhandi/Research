@@ -511,6 +511,73 @@ Each change keeps the original value visible.
     - The trainer for B (single-triple loss on the holonomy model's rotations) is new code outside the frozen paths. It is tested and committed before any training.
     - The runs go on Kaggle T4s. The cost is set once the knowledge base's size is known.
   - **Unchanged:** every pre-registered rule, threshold and gate. The MetaQA question splits stay untouched until Phase 3's own experiments.
+- **2026-11-30, eighth note: the bake-off result, and how the chosen candidate is retrained.** A record of the seventh note's result. It also fixes the one choice that note left open, the retrain's length, before the retrain starts. Approved by me on 30 Nov 2026.
+  - **How it was run:**
+    - Every training run used code at `e73600f`. They ran in five Kaggle sessions on 2× T4 (`rtvm-p3-bakeoff-s1` to `-s5`), each continuing from the previous session's output.
+    - An earlier first attempt at `ba67f5f` stopped at the preflight before any training: the split record check compared zip bytes, which differ under Kaggle's NumPy. `e73600f` fixed this.
+    - The bake-off used about 40 hours of GPU quota. The 60 trials took 66 GPU-hours of training, split over two GPUs.
+    - Eight trials were split across sessions and resumed from checkpoints: RotatE 1, 9, 15; B 1, 7; QuatE 7, 9, 15.
+      - None of RotatE's or B's selected runs was resumed. QuatE's best trial (15) was.
+      - A test checks that a resumed B run equals an uninterrupted one. Resuming a PyKEEN run restores its saved random states, but exact equality is not tested.
+    - The decision was computed once, locally on CPU, at `e73600f` with a clean tree, on 30 Nov 2026. It read the knowledge base and its split only; no MetaQA question file was read.
+  - **Data** (`saved/metaqa/manifest.json`, committed at `ba67f5f`):
+    - 134,741 lines, giving 133,582 unique triples, 43,234 entities and 9 relation types.
+    - Split: 121,579 training, 5,995 V_tune and 6,008 V_select triples. 684 and 671 held-out triples went back to training.
+  - **Parameters:** RotatE 5,534,528; B at rank 8 5,552,384; QuatE 5,535,104.
+  - **Selected runs** (V_select filtered MRR, seeds 0 / 1 / 2):
+    - **A, RotatE:** trial 2. 0.2774 / 0.2760 / 0.2714, mean 0.2749.
+    - **B, Cayley blocks:** trial 16, rank 8. 0.3008 / 0.3003 / 0.2982, mean 0.2997.
+    - **C, QuatE:** trial 15. 0.2556 / 0.2569 / 0.2487, mean 0.2537.
+  - **The rule applied:**
+    - B qualifies: its mean is 0.0248 above A's, and its lowest seed (0.2982) is above A's mean.
+    - C does not qualify: its mean is below A's.
+    - **The pages use B, the rank-r Cayley blocks.**
+  - **Reported, not used for the choice** (means over the three seeds):
+    - Hits@1: A 0.214, B 0.234, C 0.194. Hits@10: A 0.390, B 0.425, C 0.371.
+    - MRR per relation type, A / B / C, with the number of V_select triples in brackets:
+      - `directed_by` (740): 0.558 / 0.577 / 0.565
+      - `has_genre` (757): 0.273 / 0.324 / 0.312
+      - `has_imdb_rating` (20): 0.380 / 0.305 / 0.128
+      - `has_imdb_votes` (6): 0.323 / 0.233 / 0.032
+      - `has_tags` (1,356): 0.254 / 0.281 / 0.208
+      - `in_language` (195): 0.359 / 0.400 / 0.261
+      - `release_year` (879): 0.059 / 0.065 / 0.039
+      - `starred_actors` (1,355): 0.152 / 0.177 / 0.118
+      - `written_by` (700): 0.501 / 0.522 / 0.484
+    - B's best V_tune MRR by rank: r = 1, 0.2613 (4 trials); r = 2, 0.2664 (4); r = 4, 0.2603 (4); r = 8, 0.2902 (8). The search drew rank 8 twice as often as each other rank, so this does not show that rank 8 is best.
+    - Training time of the selected runs, seeds 0 / 1 / 2: A 3,521 / 2,343 / 2,874 s; B 4,584 / 4,521 / 3,338 s; C 2,186 / 3,571 / 2,956 s.
+  - **Limitations:**
+    - **Epoch cap:** 11 of B's 20 trials, 7 of QuatE's and 2 of RotatE's ran to the 1,000-epoch cap with their best score in the last 50 epochs, so they were still improving.
+      - The cap was the same for every candidate, but it may understate B and QuatE.
+      - It did not hold back RotatE's selected runs, which stopped early (best epochs 180–310).
+    - **Early stopping:** with evaluation every 10 epochs and patience 5, a trial still near MRR 0 after about 60 epochs stops.
+      - This ended B's trials 3, 9 and 15 (MRR 0.0002, at 60–70 epochs) and RotatE's trial 16 (0.004, at 70).
+      - Some of these may have been slow starters rather than failures.
+    - **Late best trial:** B's best trial was the 17th of 20 and beat its previous best by 0.017. More trials might find better values for B, and perhaps for the others.
+    - **Rank range:** rank 8 is the top of the searched range {1, 2, 4, 8}. Higher ranks were not tried.
+    - **Small relations:** A's lead on `has_imdb_rating` and `has_imdb_votes` rests on 20 and 6 V_select triples.
+    - **One dataset:** the result holds for MetaQA's knowledge base with this split. It says nothing about FB15k-237.
+      - There, S8 found RotatE far ahead of the holonomy model's single-triple score (0.311 against 0.096).
+      - That model was trained with cycle terms at the 2.0M budget; B was not.
+  - **Reading:**
+    - B's win shows that the proposal's page parametrisation (rank-r Cayley rotations scored RotatE-style) fits MetaQA's knowledge base better than RotatE or QuatE, at equal entity size.
+    - It is not evidence for holonomy: B was trained with no cycle terms, and G2's null result stands.
+    - Ranking stays RotatE-style, as the sixth note requires. Week 10 ranks candidates by −‖U_r ψ_h − ψ_t‖ with B's rotations.
+    - The defect that G4 tests will come from B's rotations, which were not trained for cycle consistency.
+    - Week 12's rank sweep (r ∈ {1, 2, 4, 8}) runs, as the seventh note requires. Extending it past rank 8 needs its own note.
+  - **The retrain, fixed here before it starts:**
+    - **What:** B with trial 16's values (in the decision record) and seed 0, on all 133,582 triples.
+    - **Length:** with no held-out triples, early stopping is impossible. It trains for exactly **630 epochs**, the best epoch of the selected seed-0 run. Seed 1's was also 630; seed 2's was 450.
+      - An epoch has about 10% more batches than in the bake-off.
+    - **Checks, not results:**
+      - The loss stays finite.
+      - Filtered MRR on V_select is reported. Those triples are now part of training, so it is not a measure of quality. It must be at least the bake-off's seed-0 value, 0.3008; if it is lower, the weights are not used until the cause is found.
+    - **Code:**
+      - A `retrain` command in `experiments/bakeoff.py`, outside the frozen paths, tested and committed before it runs.
+      - The weights go to `runs/` (git-ignored, about 22 MB). Their sha256 and the run record go to `results/phase3/`.
+    - **Compute:** about 75 minutes on one T4, in one Kaggle session. B took about 6.7 s per epoch on 121,579 triples, evaluation included.
+  - **Records:** the decision record is copied to `results/phase3/bakeoff/decision.json` and committed with this note.
+  - **Unchanged:** every pre-registered rule, threshold and gate. The MetaQA question splits stay untouched until Phase 3's own experiments, and G3's blanks are fixed before those experiments start.
 
 ## G2 (H2) in full
 
