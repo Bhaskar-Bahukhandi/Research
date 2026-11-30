@@ -53,17 +53,66 @@ def git(*args: str) -> str:
     return done.stdout.strip()
 
 
-def clean_commit(allow_dirty: bool) -> str:
-    if git("status", "--porcelain") and not allow_dirty:
+def clean_commit(allow_dirty: bool) -> tuple[str, bool]:
+    """(HEAD, whether the tree is dirty); exits on a dirty tree unless allow_dirty (dry runs only)."""
+    dirty = bool(git("status", "--porcelain"))
+    if dirty and not allow_dirty:
         sys.exit("uncommitted changes: commit first")
-    return git("rev-parse", "HEAD")
+    return git("rev-parse", "HEAD"), dirty
+
+
+def write_json(path: Path, obj: dict) -> None:
+    """LF line endings on every platform, so the file's bytes equal the committed blob's."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(obj, indent=1) + "\n", encoding="utf-8", newline="\n")
 
 
 def write_once(path: Path, obj: dict) -> None:
     if path.exists():
         sys.exit(f"{path} exists: it is written once")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(obj, indent=1) + "\n", encoding="utf-8")
+    write_json(path, obj)
+
+
+def text_sha256(path: Path) -> str:
+    """sha256 of a text file with CRLF read as LF: the same on a Windows (autocrlf) or an LF checkout."""
+    return sha256_bytes(Path(path).read_bytes().replace(b"\r\n", b"\n"))
+
+
+def store_identity(store_dir: Path, recorded: Path | None = None) -> dict:
+    """Which store a run used: its manifest's LF sha256, and whether that equals the store record."""
+    recorded = RESULTS / "store.json" if recorded is None else recorded
+    sha = text_sha256(Path(store_dir) / "manifest.json")
+    return dict(manifest_sha256_lf=sha, is_recorded_store=recorded.exists() and sha == text_sha256(recorded))
+
+
+def open_store(store_dir: Path, allow_dirty: bool):
+    """The store, its identity, after checking it was built from the retrained B. A run that writes a
+    record must use the recorded store (results/phase3/pages/store.json)."""
+    store = P.read_store(Path(store_dir))
+    want = json.loads(WEIGHTS_RECORD.read_text(encoding="utf-8"))["weights"]["sha256"]
+    if store.manifest["sources"]["weights_raw_sha256"] != want:
+        sys.exit("the store was not built from the retrained B")
+    ident = store_identity(store_dir)
+    if not ident["is_recorded_store"] and not allow_dirty:
+        sys.exit(f"{store_dir} is not the recorded store (results/phase3/pages/store.json); use --allow-dirty for dry runs")
+    return store, ident
+
+
+def run_name(kind: str, split: str, limit: int, allow_dirty: bool) -> str:
+    """Dry runs (--limit or --allow-dirty) never share a file name with a full clean run."""
+    return f"{kind}_{split}{'_limit' + str(limit) if limit else ''}{'_dry' if allow_dirty else ''}.json"
+
+
+def check_recordable(report: dict, head: str, recorded_store_sha: str) -> None:
+    """Refuse to turn a report into a record unless it is a full, clean run at HEAD on the recorded store."""
+    if report.get("limit"):
+        raise ValueError("the run used --limit")
+    if report.get("allow_dirty") or report.get("dirty"):
+        raise ValueError("the run was a dry run (--allow-dirty or a dirty tree)")
+    if report.get("code", {}).get("commit") != head:
+        raise ValueError(f"the run was made at {str(report.get('code', {}).get('commit'))[:7]}, HEAD is {head[:7]}")
+    if report.get("store", {}).get("manifest_sha256_lf") != recorded_store_sha:
+        raise ValueError("the run did not use the recorded store")
 
 
 def versions() -> dict:
@@ -76,7 +125,7 @@ def versions() -> dict:
 
 def build(args) -> None:
     import torch
-    commit = clean_commit(args.allow_dirty)
+    commit, _ = clean_commit(args.allow_dirty)
     data = load_data()
     weights = Path(args.weights)
     raw = sha256_bytes(weights.read_bytes())
@@ -132,14 +181,12 @@ def resolve(questions, kb):
 
 
 def recall(args) -> None:
-    commit = clean_commit(args.allow_dirty)
+    commit, dirty = clean_commit(args.allow_dirty)
     if args.split not in ("train", "dev"):
         sys.exit("recall takes train or dev only")
-    store = P.read_store(Path(args.store))
+    store, ident = open_store(Path(args.store), args.allow_dirty)
     data = load_data()
     kb = data.kb
-    if store.manifest["sources"]["weights_raw_sha256"] != json.loads(WEIGHTS_RECORD.read_text(encoding="utf-8"))["weights"]["sha256"]:
-        sys.exit("the store was not built from the retrained B")
     rotations = store.rotations()
     states = np.asarray(store.states)
     t0 = time.time()
@@ -191,10 +238,10 @@ def recall(args) -> None:
         print(f"{hop} {args.split} ({n:,}): pages recall@10 {r['pages']['10']['recall']:.4f}; FAISS@10 "
               + ", ".join(f"{q} {r['faiss'][q]['10']:.4f}" for q in P.QUERY_SETS)
               + f"; no gold path {r['no_gold_path_in_kb']}; {r['seconds']:.0f} s", flush=True)
-    report.update(code=dict(commit=commit), store_manifest_sha256=sha256_bytes((Path(args.store) / "manifest.json").read_bytes()),
+    report.update(code=dict(commit=commit), dirty=dirty, allow_dirty=args.allow_dirty, store=ident,
                   limit=args.limit, versions=versions(), created=time.strftime("%Y-%m-%d %H:%M:%S"))
-    out = Path(args.store) / f"recall_{args.split}{'_limit' + str(args.limit) if args.limit else ''}.json"
-    out.write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
+    out = Path(args.store) / run_name("recall", args.split, args.limit, args.allow_dirty)
+    write_json(out, report)
     print("wrote", out.name)
 
 
@@ -210,12 +257,12 @@ def choose_query_sets(report: dict) -> dict:
 
 
 def choose(args) -> None:
-    commit = clean_commit(False)
+    commit, _ = clean_commit(False)
     report = json.loads((Path(args.store) / "recall_dev.json").read_text(encoding="utf-8"))
-    if report.get("limit"):
-        sys.exit("recall_dev.json was run with --limit")
-    if report["code"]["commit"] != commit:
-        sys.exit(f"recall_dev.json was made at {report['code']['commit'][:7]}, HEAD is {commit[:7]}: rerun recall")
+    try:
+        check_recordable(report, commit, text_sha256(RESULTS / "store.json"))
+    except ValueError as e:
+        sys.exit(f"recall_dev.json cannot become a record: {e}")
     write_once(RESULTS / "recall_dev.json", report)
     choice = dict(rules=RULES, by="dev recall@10 with oracle steps; ties to the earlier set",
                   sets=dict(a="x_0 only", b="x_0 .. x_{h-1}", c="x_0 .. x_h"), choice=choose_query_sets(report),
@@ -248,10 +295,11 @@ def lsh(args) -> None:
     import faiss
 
     from phase3.lsh import MultiProbeLSH
-    commit = clean_commit(args.allow_dirty)
-    store = P.read_store(Path(args.store))
+    commit, dirty = clean_commit(args.allow_dirty)
+    store, ident = open_store(Path(args.store), args.allow_dirty)
     kb = load_data().kb
-    choice = json.loads((RESULTS / "faiss_query_set.json").read_text(encoding="utf-8"))["choice"]
+    choice_path = RESULTS / "faiss_query_set.json"
+    choice = json.loads(choice_path.read_text(encoding="utf-8"))["choice"]
     rotations, states = store.rotations(), np.asarray(store.states)
     keys = P.page_keys(store)
     index = P.flat_index(keys)
@@ -332,11 +380,18 @@ def lsh(args) -> None:
                                   "Python + NumPy (hash, probe, exact re-rank), FAISS is the C++ flat index")
     lt = report["lookup_time_us"]
     print(f"lookup per vector (median): FAISS {lt['faiss']['median']:.0f} us, LSH {lt['lsh']['median']:.0f} us")
-    report.update(code=dict(commit=commit), limit=args.limit, versions=versions(), created=time.strftime("%Y-%m-%d %H:%M:%S"))
-    out = Path(args.store) / f"lsh_{args.split}{'_limit' + str(args.limit) if args.limit else ''}.json"
-    out.write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
-    if args.split == "dev" and not args.limit and not args.allow_dirty:
-        write_once(RESULTS / "lsh_dev.json", report)
+    report.update(code=dict(commit=commit), dirty=dirty, allow_dirty=args.allow_dirty, store=ident,
+                  faiss_query_set_sha256_lf=text_sha256(choice_path), limit=args.limit, versions=versions(),
+                  created=time.strftime("%Y-%m-%d %H:%M:%S"))
+    out = Path(args.store) / run_name("lsh", args.split, args.limit, args.allow_dirty)
+    write_json(out, report)
+    if args.split == "dev":
+        try:
+            check_recordable(report, git("rev-parse", "HEAD"), text_sha256(RESULTS / "store.json"))
+        except ValueError as e:
+            print(f"not recorded: {e}")
+        else:
+            write_once(RESULTS / "lsh_dev.json", report)
     print("wrote", out.name)
 
 

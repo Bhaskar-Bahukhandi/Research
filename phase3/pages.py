@@ -98,7 +98,7 @@ def write_store(out: Path, arrays: dict, meta: dict) -> dict:
         files[name] = dict(file=path.name, shape=list(arrays[name].shape), dtype=str(arrays[name].dtype),
                            bytes=path.stat().st_size, sha256=file_sha256(path))
     manifest = dict(meta, arrays=files, bytes_on_disk=sum(f["bytes"] for f in files.values()))
-    (out / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
+    (out / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8", newline="\n")
     return manifest
 
 

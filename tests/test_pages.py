@@ -204,9 +204,132 @@ def test_gold_path_visits_no_entity_twice():
 
 
 def test_query_vectors():
-    x = np.arange(12.0).reshape(4, 3)  # h = 3
-    assert len(P.query_vectors(x, "a")) == 1 and len(P.query_vectors(x, "b")) == 3 and len(P.query_vectors(x, "c")) == 4
-    assert len(P.query_vectors(x[:2], "b")) == 1
+    x = np.arange(12.0).reshape(4, 3)  # x_0 .. x_3, h = 3
+    assert np.array_equal(P.query_vectors(x, "a"), x[:1])
+    assert np.array_equal(P.query_vectors(x, "b"), x[:3])           # x_0 .. x_{h-1}
+    assert np.array_equal(P.query_vectors(x, "c"), x)               # x_0 .. x_h
+    assert np.array_equal(P.query_vectors(x[:2], "b"), x[:1])       # h = 1: set (b) is x_0
+
+
+def _custom_store(tmp_path, triples, n_ent, n_rel, states, page_size):
+    """A store with identity rotations (U = V = 0), so every x_j = psi_topic and distances are set by
+    the given states."""
+    arrays = P.build_pages(np.array(triples), n_ent, n_rel, page_size)
+    arrays.update(states=np.asarray(states, dtype=np.float32),
+                  U=np.zeros((n_rel, 2, 1, 1), np.float32), V=np.zeros((n_rel, 2, 1, 1), np.float32))
+    P.write_store(tmp_path / "s", arrays, dict(rules="test"))
+    store = P.read_store(tmp_path / "s")
+    assert np.allclose(store.rotations(), np.eye(1))
+    return store
+
+
+def _anchored(store, pages):
+    return [(int(store.anchor[p]), sorted(map(tuple, store.page(p).tolist()))) for p in pages]
+
+
+def test_load_pages_level_rules(tmp_path):
+    # r0: topic 0 -> 1, 2.  r1: 1 -> 3, 2 -> 4, 2 -> 7.  r2: 3 -> 5, 4 -> 6, 7 -> 10, plus 1 -> 8 (a page of
+    # entity 1 without r1) and 0 -> 9 (a topic page without r0). One triple per page.
+    T = [(0, 0, 1), (0, 0, 2), (0, 2, 9), (1, 1, 3), (1, 2, 8), (2, 1, 4), (2, 1, 7),
+         (3, 2, 5), (4, 2, 6), (7, 2, 10)]
+    s = np.zeros((11, 2))
+    s[0] = [0, 0]
+    s[1] = s[2] = [1, 0]           # a tie at level 1: entity 1 must come first (lower id)
+    s[3], s[4], s[7] = [3, 0], [2, 0], [2, 0]  # level 2: 4 and 7 tie (4 first), 3 is farthest
+    store = _custom_store(tmp_path, T, 11, 3, s, page_size=1)
+    steps = [(0, 1), (1, 1), (2, 1)]
+    x = P.predicted_states(store.states, store.rotations(), 0, steps)
+    # level 0 takes only the topic's pages holding r0 (not the (0, r2, 9) page)
+    got = _anchored(store, P.load_pages(store, x, 0, steps, k=2))
+    assert got == [(0, [(0, 0, 1)]), (0, [(0, 0, 2)])]
+    # k = 4: budget [1, 1] for levels 1, 2. Level 1: tie 1 vs 2 -> entity 1, and only its page with r1
+    # (not its (1, r2, 8) page). Level 2: entity 3, the only r1 tail on a loaded page.
+    got = _anchored(store, P.load_pages(store, x, 0, steps, k=4))
+    assert got[2:] == [(1, [(1, 1, 3)]), (3, [(3, 2, 5)])]
+    # k = 7: budget [3, 2]. Level 1 loads 1's r1 page and 2's two r1 pages (3 pages); level 2 ranks
+    # {3, 4, 7} by distance: 4 and 7 tie at 2, ahead of 3 -> 4 then 7.
+    got = _anchored(store, P.load_pages(store, x, 0, steps, k=7))
+    assert [a for a, _ in got[2:5]] == [1, 2, 2] and [a for a, _ in got[5:]] == [4, 7]
+
+
+def test_load_pages_carries_unused_budget_and_falls_back(tmp_path):
+    # level 1 has one candidate with one r1 page; the unused level-1 budget passes to level 2
+    T = [(0, 0, 1), (1, 1, 2), (1, 1, 3), (1, 1, 4), (2, 2, 5), (3, 2, 6), (4, 2, 7)]
+    store = _custom_store(tmp_path, T, 8, 3, np.zeros((8, 2)), page_size=64)
+    steps = [(0, 1), (1, 1), (2, 1)]
+    x = P.predicted_states(store.states, store.rotations(), 0, steps)
+    pages = P.load_pages(store, x, 0, steps, k=5)   # level 0: 1 page; budget [2, 2]; level 1 uses 1 -> level 2 gets 3
+    assert [int(store.anchor[p]) for p in pages] == [0, 1, 2, 3, 4]
+    # fallback: a topic with no triple of r1's relation loads its first page
+    steps2 = [(2, 1)]
+    x2 = P.predicted_states(store.states, store.rotations(), 0, steps2)
+    assert P.load_pages(store, x2, 0, steps2, k=3) == [store.pages_of(0)[0]]
+
+
+def _load(tmp_path, T, n_ent, states, steps, k, page_size=1):
+    store = _custom_store(tmp_path, T, n_ent, 3, states, page_size)
+    x = P.predicted_states(store.states, store.rotations(), 0, steps)
+    return store, _anchored(store, P.load_pages(store, x, 0, steps, k))
+
+
+def test_load_pages_breaks_many_ties_by_entity_id(tmp_path):
+    # 45 actors at three distances, scattered over the ids; within a distance, lower id first. An
+    # unstable sort by distance alone scrambles the ids inside each group.
+    n = 45
+    T = [(0, 0, e) for e in range(1, n + 1)] + [(e, 1, n + e) for e in range(1, n + 1)]
+    s = np.zeros((2 * n + 1, 2))
+    dist = {e: 1 + (e * 7) % 3 for e in range(1, n + 1)}
+    for e, d in dist.items():
+        s[e] = [d, 0]
+    _, got = _load(tmp_path, T, 2 * n + 1, s, [(0, 1), (1, 1)], k=1 + 40, page_size=64)
+    want = sorted(range(1, n + 1), key=lambda e: (dist[e], e))[:40]
+    assert [a for a, _ in got[1:]] == want
+
+
+def test_load_pages_frontier_is_the_loaded_entities(tmp_path):
+    # level 1 loads entity 1 (tie with 2, lower id); (2, r1, 1) sits on 1's loaded page, but 2 was not
+    # loaded, so level 2 must not follow r1 from 2 (that would reach 1, nearer than 3)
+    T = [(0, 0, 1), (0, 0, 2), (1, 1, 3), (2, 1, 1), (1, 2, 5), (3, 2, 4)]
+    s = np.zeros((6, 2))
+    s[3] = [5, 0]
+    _, got = _load(tmp_path, T, 6, s, [(0, 1), (1, 1), (2, 1)], k=5)
+    assert [a for a, _ in got] == [0, 0, 1, 1, 3] and got[-1][1] == [(3, 2, 4)]
+
+
+def test_load_pages_reaches_only_through_loaded_pages(tmp_path):
+    # entity 1 has two r1 pages and level 1 can load one; entity 3, nearer, is reachable only through
+    # the page that was not loaded
+    T = [(0, 0, 1), (1, 1, 2), (1, 1, 3), (2, 2, 4), (3, 2, 5)]
+    s = np.zeros((6, 2))
+    s[2] = [5, 0]
+    _, got = _load(tmp_path, T, 6, s, [(0, 1), (1, 1), (2, 1)], k=3)
+    assert [a for a, _ in got] == [0, 1, 2]
+
+
+def test_load_pages_follows_a_backward_step(tmp_path):
+    # movie_to_actor_to_movie_to_year: 0 -r0-> actor 1 <-r0- movie 2 -r1-> year 3; topic's year 4
+    T = [(0, 0, 1), (2, 0, 1), (2, 1, 3), (0, 1, 4)]
+    _, got = _load(tmp_path, T, 5, np.zeros((5, 2)), [(0, 1), (0, -1), (1, 1)], k=3, page_size=64)
+    assert [a for a, _ in got] == [0, 1, 2]
+
+
+def test_load_pages_fallback_takes_only_the_first_page(tmp_path):
+    T = [(0, 2, 1), (0, 2, 2), (0, 2, 3)]
+    store, got = _load(tmp_path, T, 4, np.zeros((4, 2)), [(0, 1)], k=3)
+    assert len(got) == 1 and got[0] == (0, [(0, 2, 1)])
+
+
+def test_load_pages_caps_a_candidate_at_the_level_budget(tmp_path):
+    T = [(0, 0, 1), (1, 1, 2), (1, 1, 3), (1, 1, 4)]
+    _, got = _load(tmp_path, T, 5, np.zeros((5, 2)), [(0, 1), (1, 1)], k=3)
+    assert [a for a, _ in got] == [0, 1, 1]
+
+
+def test_reached_follows_the_step_direction():
+    t = np.array([[0, 0, 1], [2, 0, 0], [0, 1, 3]])
+    assert P._reached(t, np.array([0]), (0, 1)).tolist() == [1]      # forward: head 0 -> tail
+    assert P._reached(t, np.array([0]), (0, -1)).tolist() == [2]     # backward: tail 0 -> head
+    assert P._reached(t, np.array([5]), (0, 1)).tolist() == []
 
 
 def test_choose_prefers_recall_then_the_earlier_set():
@@ -271,8 +394,19 @@ def test_test_questions_open_only_for_the_named_code(tmp_path):
 
 
 def test_real_test_questions_are_closed():
+    """Calls only the guard, never the loader, so it can never open a test file; once the G3 test-run
+    line exists (eleventh note: nothing outside notes/ may change after it), it skips."""
+    if Q.TEST_RUN.search((ROOT / "notes" / "protocol.md").read_text(encoding="utf-8")):
+        pytest.skip("a G3 test run line exists; this test must not touch the guard's outcome")
     with pytest.raises(PermissionError):
-        Q.load_questions("1-hop", "test")
+        Q.check_test_allowed(ROOT)
+
+
+def test_test_split_is_guarded_before_any_file_is_read(tmp_path):
+    _repo(tmp_path, "no test-run line\n")
+    missing = tmp_path / "no-such-data"
+    with pytest.raises(PermissionError):
+        Q.load_questions("1-hop", "test", data=missing, record=missing / "rec.json", root=tmp_path)
 
 
 def test_question_files_are_checked_against_the_record(tmp_path):
@@ -322,6 +456,42 @@ def test_lsh_probes_add_the_nearest_single_bit_flips():
     assert call == want
 
 
+def test_lsh_probes_the_bits_nearest_their_hyperplanes_first():
+    from phase3.lsh import MultiProbeLSH
+    keys = _keys(n=2000, d=16)
+    lsh = MultiProbeLSH(keys, bits=8, tables=3, seed=2)
+    planes = lsh.planes.astype(np.float64)
+    rng = np.random.default_rng(7)
+    order_differs = 0
+    for _ in range(40):
+        q = rng.normal(size=16).astype(np.float32)
+        proj = lsh._project(q[None])[0]
+        codes = lsh._codes(proj[None])[0]
+        # distance of the centred query to each hyperplane, computed independently in float64
+        dist = np.abs(np.einsum("d,ldb->lb", (q - lsh.center).astype(np.float64), planes)) / np.linalg.norm(planes, axis=1)
+        order_differs += any((np.argsort(dist[t], kind="stable")[:3] != np.argsort(np.abs(proj[t]), kind="stable")[:3]).any()
+                             for t in range(3))
+        for T in (1, 3):
+            want = set()
+            for t in range(3):
+                near = np.argsort(dist[t], kind="stable")[:T]
+                for code in [int(codes[t])] + [int(codes[t]) ^ (1 << int(b)) for b in near]:
+                    want |= set(lsh.buckets[t].get(code, np.zeros(0, int)).tolist())
+            assert set(lsh.candidates(q, T).tolist()) == want
+    assert order_differs > 0     # raw |projection| ranks differently here, so this test can tell the two apart
+
+
+def test_lsh_buckets_are_those_of_the_raw_float32_planes():
+    from phase3.lsh import MultiProbeLSH
+    keys = _keys(n=3000, d=32)
+    for bits, tables in ((10, 16), (16, 16), (8, 4)):
+        lsh = MultiProbeLSH(keys, bits=bits, tables=tables, seed=0)
+        raw = np.random.default_rng(0).standard_normal((tables, 32, bits)).astype(np.float32)
+        center = keys.mean(axis=0)
+        codes = (((np.einsum("nd,ldb->nlb", keys - center, raw) > 0).astype(np.int64)) * lsh.weights).sum(-1)
+        assert np.array_equal(codes, lsh._codes(lsh._project(keys)))
+
+
 def test_lsh_pads_when_few_candidates():
     from phase3.lsh import MultiProbeLSH
     keys = _keys(n=10)
@@ -352,3 +522,42 @@ def test_lsh_selection_rule():
     assert cli.select_lsh(rows, target=0.99)["bits"] == 8           # none reaches: highest recall
     assert cli.neighbour_recall(np.array([[1, 2, -1]]), np.array([[2, 3, 1]])) == pytest.approx(2 / 3)
     assert len(cli.LSH_GRID) == 60
+
+
+# ---------------------------------------------------------------------------- record provenance
+
+def _cli():
+    spec = importlib.util.spec_from_file_location("pages_cli3", ROOT / "experiments" / "pages.py")
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    return cli
+
+
+def test_text_hash_ignores_crlf_and_store_identity(tmp_path):
+    cli = _cli()
+    (tmp_path / "a.json").write_bytes(b'{\r\n "x": 1\r\n}\r\n')
+    (tmp_path / "b.json").write_bytes(b'{\n "x": 1\n}\n')
+    assert cli.text_sha256(tmp_path / "a.json") == cli.text_sha256(tmp_path / "b.json")
+    store = tmp_path / "store"
+    store.mkdir()
+    (store / "manifest.json").write_bytes(b'{\r\n "x": 1\r\n}\r\n')
+    ident = cli.store_identity(store, recorded=tmp_path / "b.json")
+    assert ident["is_recorded_store"] and ident["manifest_sha256_lf"] == cli.text_sha256(tmp_path / "b.json")
+    assert not cli.store_identity(store, recorded=tmp_path / "missing.json")["is_recorded_store"]
+    cli.write_json(tmp_path / "c.json", {"x": 1})
+    assert b"\r\n" not in (tmp_path / "c.json").read_bytes()
+
+
+def test_dry_runs_never_become_records():
+    cli = _cli()
+    assert cli.run_name("recall", "dev", 0, False) == "recall_dev.json"
+    assert cli.run_name("recall", "dev", 0, True) == "recall_dev_dry.json"
+    assert cli.run_name("lsh", "train", 300, True) == "lsh_train_limit300_dry.json"
+    good = dict(code=dict(commit="c" * 40), dirty=False, allow_dirty=False, limit=0, store=dict(manifest_sha256_lf="s"))
+    cli.check_recordable(good, "c" * 40, "s")
+    for bad, why in ((dict(good, limit=5), "limit"), (dict(good, allow_dirty=True), "dry run"),
+                     (dict(good, dirty=True), "dry run"), (dict(good, code=dict(commit="d" * 40)), "HEAD"),
+                     (dict(good, store=dict(manifest_sha256_lf="t")), "recorded store"),
+                     ({k: v for k, v in good.items() if k != "store"}, "recorded store")):
+        with pytest.raises(ValueError, match=why):
+            cli.check_recordable(bad, "c" * 40, "s")

@@ -759,6 +759,68 @@ Each change keeps the original value visible.
     - The page system's loading. It still ranks every entity reached, the topic included. For a step followed by its reverse (actor, then back to a movie), the predicted state returns exactly to x₀, because each U_r is orthogonal. This holds for both systems: FAISS's query sets (b) and (c) then repeat x₀.
     - FAISS, the choice rule, the gate.
 
+- **2026-11-30, thirteenth note: an independent review of the Week 9 code, its fixes, and the LSH record.** A record of fixes; no rule, threshold or gate changes. No test question has been read. Approved by me on 1 Dec 2026.
+  - **The review:**
+    - Four reviewers, one lens each: conformance to the tenth to twelfth notes; the LSH; test-data safety and the records; edge cases.
+    - Each finding was then checked by two independent skeptics trying to refute it.
+    - The review covered the code at `001df3e`, and all reviewers were read-only and barred from the test files.
+    - **Result:** 12 findings. 11 were confirmed and 1 refuted. Every verifier judged that none changes a committed number.
+  - **What was confirmed, and the fix for each:**
+    - **Record provenance:**
+      - **What was wrong:**
+        - A `recall` dry run (`--allow-dirty`) wrote the same file as a clean run, with nothing marking it dirty, and `choose` would have turned it into a record.
+        - `choose` and `lsh` never checked that the store was the recorded one.
+        - `lsh` neither checked the weights nor named its store.
+      - **The fix:**
+        - Dry runs (`--allow-dirty` or `--limit`) get their own file names (`…_dry`, `…_limitN`) and record `dirty` and `allow_dirty`.
+        - A record is written only from a full, clean run at HEAD on the recorded store.
+        - `recall` and `lsh` record the store's identity, and `lsh` also records the hash of the query-set record it used.
+    - **Hashes across line endings:**
+      - On Windows, records are written with CRLF line endings, but git stores them with LF. So a raw-byte hash links two records only on a Windows checkout.
+      - Records are now written with LF line endings, and the links hash text with CRLF read as LF.
+      - The committed `recall_dev.json` names the store by its raw hash, `2de9f7db…`, which is that of the CRLF file. With CRLF read as LF, `store.json` on disk, the store's own `manifest.json` and the committed blob of `store.json` all hash to `3a0d25e3d5e7f463…`. So that record does refer to the recorded store.
+      - **A limit on the old record:** that record was written by the old code, which kept no dirty-tree flag, so the record itself can't show that its run was clean. The evidence it was:
+        - it names commit `8d9e42c`;
+        - it was created 4 minutes after that commit, the time the run takes;
+        - `choose` ran 10 seconds after it at the same commit, and passed a clean-tree check that counts untracked files.
+    - **A test that would read test questions later:**
+      - `test_real_test_questions_are_closed` called the real loader on the 1-hop test split. Once a `G3 test run` line exists, that call would have read the test file, and the eleventh note allows no change outside `notes/` after that line.
+      - It now calls only the guard, and it skips once such a line exists.
+      - A new test checks that the guard refuses before any file is read.
+    - **Weak tests:**
+      - New tests now cover these rules:
+        - the level-0 relation filter, and the fallback taking only the topic's first page;
+        - the carry of unused budget, and the cap of a candidate's pages at the level's budget;
+        - ties broken by entity id;
+        - loading only a candidate's pages with r_{j+1};
+        - the frontier being the loaded entities, and candidates reached only through loaded pages;
+        - backward steps, both in `_reached` and inside the loader;
+        - the exact contents of query sets (a), (b) and (c);
+        - the LSH probe order.
+      - The reviewers had checked the code itself against the tenth note and found it matches.
+  - **The refuted finding, adopted anyway:**
+    - The LSH ranked bits for probing by |projection|. Its planes are not unit length, so that is not the distance to the hyperplane that the docstring promises.
+    - It was refuted as a bug, since the tenth note doesn't define the probe order. It is adopted anyway: bits are now ranked by |projection| / plane length.
+    - The plane lengths enter only that ranking. The sign bits come from the same float32 planes as before, so every bucket is identical by construction (tested at 10 and 16 bits with 16 tables).
+    - Only which buckets are probed, and in what order, can change.
+  - **A second check of the fixes,** by two more independent reviewers (read-only), with mutation testing:
+    - It confirmed the provenance, line-ending and test-file fixes.
+    - It found two problems, both now fixed:
+      - **No test really checked the frontier rule.** Three wrong frontier rules passed every test.
+      - **Normalising the planes changed one key's bucket** through float32 rounding, at 16 bits and 16 tables, on synthetic keys of the store's size. That fix was replaced by the ranking-only use of plane lengths above.
+    - It also listed five more wrong loader variants that still passed the tests.
+    - Each of those seven wrong variants (ties by distance only; frontier = all candidates; reaching through the whole knowledge base; backward steps ignored in the loader; a fallback loading all pages; no cap at the level budget; probing by raw |projection|) now fails at least one test.
+  - **The LSH dev run at `001df3e`:** superseded before being committed, because the probe order changed. It is moved to `runs/phase3/pages/superseded/` and is not a record.
+    - **Selected setting:** 10 bits, 16 tables, 8 probes. It found 0.934 of the exact top 10 and examined 7,363 of 43,791 pages on average.
+    - **Recall@10, LSH vs FAISS:**
+      - 1-hop: 0.902 vs 0.921
+      - 2-hop: 0.987 vs 0.989
+      - 3-hop: 0.620 vs 0.626
+    - **Median lookup per vector:** 8.0 ms vs 2.2 ms. The LSH is Python and FAISS is C++.
+    - **Consistency check:** its FAISS recall equals `recall_dev.json`'s exactly.
+    - **What happens next:** the dev LSH run is repeated from the commit with these fixes, and only that run is recorded.
+  - **Unchanged:** every rule in the ninth to twelfth notes, and the committed records (`store.json`, `recall_dev.json`, `faiss_query_set.json`).
+
 ## G2 (H2) in full
 
 **Hypothesis H2.** The holonomy defect of learned relation rotations carries information about whether a triple is true that is not already in RotatE's score or in the untyped graph structure around the triple.
