@@ -18,7 +18,7 @@ Committed on: 2026-11-06. The frozen version is the commit tagged `prereg-g2` (a
 | --- | --- | --- | --- | --- |
 | G1 | 2026-12-05 | `pytest -m "week3 or week4"` and `experiments/phase1_sanity.py --full` | All week 3/4 tests pass; max holonomy score on consistent graphs < 1e-4; every cycle through a corrupted edge > 1e-2; log-log time slope < 1.3; single corruption localised in ≥ 16/20 graphs | |
 | G2 (H2) | 2027-01-02 | Phase 2 scripts, committed before the test split is first used (see Timing below) | One primary test, defined in full in the G2 section below: on the FB15k-237 test split, adding the holonomy feature to RotatE + structure raises grouped AUC; the 95% relation-cluster bootstrap CI of the seed-averaged gain has lower bound ≥ 0.005, and the gain is positive in each of the 3 seeds. | **Fail, no added information** (decided 2026-11-21): Δ̄ −0.00003, 95% CI −0.00013 to +0.00005. See the note of 2026-11-22. |
-| G3 (H1) | 2027-01-30 | Phase 3 scripts | Page recall@k ≥ FAISS recall@k (k = ____); MetaQA Hits@1 within ____ points of baseline B | |
+| G3 (H1) | 2027-01-30 | Phase 3 scripts | Page recall@k ≥ FAISS recall@k (k = ____ → **10**); MetaQA Hits@1 within ____ → **2.0** points of baseline B; each condition on every hop count (blanks fixed in the note of 2026-11-30, ninth) | |
 | G4 (H3–H4) | 2027-02-27 | Phase 4 scripts | Unsupported-claim rate below max-softmax abstention at coverage ____%; parser edge F1 ≥ ____ | |
 | G5 (H5) | 2027-03-20 | Phase 5 scripts | Verified pass rate above generate-then-verify at equal compute, by ≥ ____ points | |
 
@@ -578,6 +578,48 @@ Each change keeps the original value visible.
     - **Compute:** about 75 minutes on one T4, in one Kaggle session. B took about 6.7 s per epoch on 121,579 triples, evaluation included.
   - **Records:** the decision record is copied to `results/phase3/bakeoff/decision.json` and committed with this note.
   - **Unchanged:** every pre-registered rule, threshold and gate. The MetaQA question splits stay untouched until Phase 3's own experiments, and G3's blanks are fixed before those experiments start.
+- **2026-11-30, ninth note: the blanks of G3 (H1), and what G3 measures.** A decision made before any MetaQA question file is downloaded and before any Phase 3 experiment. Approved by me on 30 Nov 2026.
+  - **The blanks:**
+    - **k = 10** in "page recall@k ≥ FAISS recall@k".
+    - **2.0 points** in "MetaQA Hits@1 within ____ points of baseline B". This is the proposal's own falsification rule for H1 ("accuracy below the retrieval baseline by more than 2 points") and its evaluation target ("within 2 points of same-size Transformer + retrieval"), now written into the gate.
+  - **Data:**
+    - MetaQA's vanilla text questions (github.com/yuyuz/MetaQA), 1-, 2- and 3-hop, with the official train / dev / test split. The README gives test sizes of 9,947, 14,872 and 14,274 questions. These are checked against the downloaded files and recorded in a manifest with sha256, as for `kb.txt`.
+    - The NTM (paraphrased) and audio versions are not used.
+    - Tuning and every choice use train and dev only. Each test split is run once per final configuration, by a script committed before it runs.
+  - **What is measured, on each test split (1-, 2- and 3-hop) separately:**
+    - **Hits@1:** the share of questions whose top-ranked answer is one of the gold answers (MetaQA lists them separated by `|`). This is what the proposal calls exact match.
+    - **Recall@k** (retrieval), defined per question:
+      - A question counts as recalled if the triples of its k retrieved pages contain a gold answer path: a path from the topic entity (the bracketed entity) to a gold answer, with as many edges as the question has hops, each edge allowed in either direction.
+      - Where MetaQA's question-type labels give the relation sequence, a gold path must also follow it. The label format is checked on the train labels only, and the Week 9 page-format note records which form of the definition applies, before any recall is measured.
+      - Recall@k is the share of recalled questions.
+    - **The two retrieval systems at the gate:**
+      - the page system's own loading (plan, Jan 8);
+      - FAISS exact search (a flat index, so no approximation error is on FAISS's side) over the same pages, keyed by the mean of their entity states (plan, Jan 6).
+      - Both get the same k, the same pages, the same entity states (the retrained B, `results/phase3/retrain/`) and the same question-encoder outputs. How the FAISS query vector is formed is fixed in the Week 9 page-format note, before any recall is measured.
+    - Recall at k = 1, 5, 20 and 50, LSH's recall, and the pages loaded per question are reported but not used for the gate.
+  - **Seeds:** the question encoder (and so the page system), baseline A and baseline B are each trained with seeds 0, 1 and 2. Every gate quantity is the mean over the three seeds, per hop count.
+  - **Same size:**
+    - Baselines A and B have the same number of trainable parameters as the page system's question encoder and answerer, to within 1%.
+    - External memory is not counted on either side: for the page system, the page store (entity states, rotations, subgraphs); for baseline B, the FAISS index and the retrieved facts.
+    - This follows H1's wording: knowledge outside the weights against knowledge in the weights. The counts are reported.
+  - **Pass rule:** G3 passes only if, for each of the 1-, 2- and 3-hop test splits:
+    - the page system's mean recall@10 ≥ FAISS's mean recall@10 (ties pass), **and**
+    - the page system's mean Hits@1 ≥ baseline B's mean Hits@1 − 2.0 points.
+    - Baseline A is reported, not gated.
+  - **Why these values:**
+    - **k = 10:**
+      - A 3-hop question needs pages along at least three entities, so k must leave room for multi-hop paths.
+      - k must also stay small enough that retrieval is a real test. At large k both systems approach recall 1.0 and the comparison would pass by ties.
+      - The other k values are reported, so a reader can see whether the result depends on the choice.
+    - **Every hop count separately, not an average:** H1 is about multi-hop questions, and an average could hide a 3-hop loss behind 1-hop gains.
+    - **2.0 points:** chosen when the proposal was written, before any result, as the size of loss that would falsify H1.
+  - **If it fails:**
+    - **The recall condition:** the plan's G3 row applies ("Pages lose to FAISS": Stage II uses FAISS over plain vectors, and its budget moves to Stage I).
+    - **The Hits@1 condition:** H1 is falsified as the proposal states, and this is reported. What that changes in the 100M model is fixed in a dated note before Phase 4.
+  - **Still open, each fixed in its own note before the work it affects:**
+    - **Before Week 9:** the page format, the gold-path form above, and the FAISS query.
+    - **Before Week 10's baselines:** how baseline B's context is built from retrieved facts (how many, in what order, the context length).
+  - **Unchanged:** every pre-registered rule, threshold and gate; G4's and G5's blanks are still open.
 
 ## G2 (H2) in full
 
@@ -690,5 +732,5 @@ The baseline below therefore includes all of these signals, so that holonomy is 
 | --- | --- | --- | --- |
 | FB15k-237 | PyKEEN loader (Microsoft release `FB15K-237.2.zip`) | standard train/valid/test, PyKEEN-reduced | drops 9 valid, 28 test triples (entity unseen in training) |
 | WN18RR | PyKEEN loader (ConvE repository `WN18RR.tar.gz`) | standard train/valid/test, PyKEEN-reduced | drops 210 valid, 210 test triples (entity unseen in training) |
-| MetaQA | ____ | 1/2/3-hop, standard | |
+| MetaQA | github.com/yuyuz/MetaQA (its Google Drive folder): `kb.txt` and the vanilla text questions | 1/2/3-hop, official train/dev/test | bake-off link-prediction split of `kb.txt`: `saved/metaqa/` (seventh note); NTM and audio versions not used (ninth note) |
 | WebNLG | ____ | ____ | |
