@@ -820,6 +820,85 @@ Each change keeps the original value visible.
     - **Consistency check:** its FAISS recall equals `recall_dev.json`'s exactly.
     - **What happens next:** the dev LSH run is repeated from the commit with these fixes, and only that run is recorded.
   - **Unchanged:** every rule in the ninth to twelfth notes, and the committed records (`store.json`, `recall_dev.json`, `faiss_query_set.json`).
+- **2026-12-01, fourteenth note: the dev LSH record, and corrections to the eighth, twelfth and thirteenth notes.** A record of a result, and of corrections found by an independent fact-check. No rule, threshold or gate changes, and no choice made in those notes changes. No test question has been read. Approved by me on 1 Dec 2026.
+  - **The fact-check:**
+    - Four independent read-only checkers tested every figure in this note and audited the eighth to thirteenth notes against their records. Two skeptics then tried to refute each discrepancy found.
+    - Each correction below was also recomputed from the records before this note was written.
+    - The approved notes' text stays as it is; this note corrects it.
+  - **Corrections to the thirteenth note:**
+    - **Two figures rounded twice.** Its list for the superseded LSH run at `001df3e` rounds two values from four decimals to three. From the full values in `runs/phase3/pages/superseded/lsh_dev_001df3e.json`:
+      - 2-hop LSH recall@10 is 0.98648, so **0.986**, not 0.987;
+      - 3-hop FAISS recall@10 is 0.62547, so **0.625**, not 0.626.
+      - The list's other figures are right. 0.62547 is also the value stored in full in `recall_dev.json`, `faiss_query_set.json` and `lsh_dev.json`, and the 3-hop query-set choice used it. Only the note's rounding was wrong, and no choice used the rounded figures.
+    - **The count of wrong variants.**
+      - The note says three wrong frontier rules passed every test, then lists five more loader variants, then speaks of "those seven".
+      - The second check had found three wrong frontier rules: the frontier is every ranked candidate; every entity on the loaded pages; or the previous frontier kept and added to. Only the first was run against the new tests. The second fails them; the third still passed.
+      - A new test, `test_load_pages_frontier_is_only_the_previous_level`, now catches it.
+      - All nine wrong variants now fail at least one test: the three frontier rules; ties broken by distance only; reaching through the whole knowledge base; backward steps ignored in the loader; a fallback that loads all of the topic's pages; no cap at the level's budget; and probing by raw |projection|.
+      - The loader's code was right throughout; only the test was missing. No record changes.
+  - **Corrections to the eighth note.** These figures were reported, not used for the choice, and the choice of B is unchanged:
+    - **C's Hits@1** is **0.193**, not 0.194. The mean over the three seeds in `results/phase3/bakeoff/decision.json` is 0.19346; 0.194 came from rounding twice.
+    - **GPU-hours:** the 60 trials took about **74** GPU-hours of training, not 66.
+      - 66 is the sum of the trial records' `train_seconds`. That field counts only the last session of each of the eight resumed trials.
+      - By their logs, those trials' first sessions add about 7.4 hours. The trial records and logs are in `runs/bakeoff/`, which git ignores.
+    - **C's seed-0 training time** (trial 15, resumed at epoch 300) is about **3,270 s**, not 2,186 s.
+      - 2,186 s covers only epochs 300 to 880; the log puts the first session at about 1,080 s.
+      - The other eight times are right.
+    - **Epoch cap:** **6** of QuatE's trials, not 7, ran to the cap with their best score in the last 50 epochs.
+      - A seventh, trial 17, reached the cap with its best at epoch 950. It had gone five evaluations without improving, so patience would have stopped it at epoch 1,000 anyway; it was not still improving.
+      - B's 11 and RotatE's 2 are right.
+  - **Correction to the twelfth note.**
+    - It says that on train, every 2-hop question's gold set equals the entities its label reaches, minus the topic.
+    - That holds, for 118,980 of 118,980 questions, when each step follows the label's direction, with the movie as head.
+    - Under the note's own definition (edges in either direction, no entity twice), the two sets are equal for 118,783 questions and differ for 197.
+    - The definition stands; the sentence overstated how exactly it matches MetaQA's answers.
+  - **Rounding from here on:** a figure in these notes is rounded once, from the full value in its record.
+  - **The record:** `results/phase3/pages/lsh_dev.json`, committed `d38acdf`, from a full, clean run at `325e431` on the recorded store. It is reported only (tenth note).
+    - **The setting, chosen on dev:** 10 bits, 16 tables, 8 probes, as in the superseded run.
+      - **The rule,** in the code since `001df3e`, before either dev run: of 60 settings (bits 8, 10, 12, 14, 16 × tables 4, 8, 16 × probes 0, 2, 4, 8), the one with the fewest candidates on average among those that find at least 0.90 of the exact top 10, on 2,000 dev query vectors drawn with seed 0. Grid order breaks ties.
+      - The chosen setting finds 0.934 of the exact top 10 and examines 7,366 of 43,791 pages on average.
+      - Six settings reach 0.90. The next cheapest (8 bits, 8 tables, 4 probes) examines 8,081 pages, 9.7% more.
+    - **Recall@10, LSH vs FAISS** (FAISS with the chosen query set; k = 1, 5, 20 and 50 are in the record):
+      - 1-hop (c): 0.902 vs 0.921
+      - 2-hop (a): 0.986 vs 0.989
+      - 3-hop (c): 0.620 vs 0.625
+    - **Share of the exact top 10 found, per hop:** 0.933, 0.955, 0.929.
+    - **Median lookup per vector** (k = 50, one thread): 7.8 ms vs 2.1 ms. The LSH is Python and NumPy; FAISS is a C++ flat index. One machine, one run.
+    - **Against the superseded run:**
+      - All 15 grid rows without probes are identical, as unchanged buckets require.
+      - The 42 rows that changed all use probes, and differ by at most 0.0021 in the share of the exact top 10 and 4.8 in mean candidates.
+      - At every k and hop, LSH recall differs by at most 5 questions, and FAISS recall is identical.
+  - **How the record was checked,** before it was committed: four independent read-only reviewers and a critic, barred from the test files.
+    - **Provenance:** the run's commit was HEAD and is on GitHub's `main`, and the tree was clean. The record's store and query-set hashes match the committed `store.json` and `faiss_query_set.json`, and the store's weights hash matches `weights.json`. The file has no local path.
+    - **Consistency:** FAISS recall equals `recall_dev.json`'s exactly, at every k and hop. Rerunning the code reproduced all 60 grid rows of both runs exactly.
+    - **The rule and the protocol:** the selection, recomputed from the grid, gives the same setting. No rule of the ninth to thirteenth notes is broken.
+    - **An LSH written from the specification alone,** without `phase3/lsh.py`, matched the chosen setting and every hop's recall at every k exactly. It matched 54 of the 60 grid rows exactly; for the other 6, see float32 rounding below.
+    - The critic found nothing that should stop the record being committed.
+  - **What to read with these numbers:**
+    - **Float32 rounding:**
+      - The buckets are identical between the old and new code, which compute projections the same way.
+      - A different float32 computation of the same specification (a BLAS matrix product instead of `einsum`) puts two page keys on the other side of a hyperplane at 14 bits; their |projection| is below 6 × 10⁻⁷.
+      - That adds 2 candidates in each of 6 grid rows (14 bits; 8 and 16 tables; 2, 4 and 8 probes), 12 in all: the same page, for the same 2 of the 2,000 vectors. It has no effect on recall or on the choice.
+      - At 10 bits no key changes side. The smallest |projection| is 2.8 × 10⁻⁶ as the code computes it (float32 `einsum`), and 3.5 × 10⁻⁶ in float64.
+      - So the record's grid, chosen setting and recalls reproduce exactly with the code at `325e431` and the recorded versions (NumPy 2.3.3, FAISS 1.16.0), and to within a few candidates with another build. Its timings do not reproduce: they come from one machine and one run.
+    - **2-hop recall@1:** LSH 0.3592 against FAISS 0.3590, 5,342 against 5,339 of 14,872 questions.
+      - For 16 questions the two top pages differ. In all 16, the LSH missed the nearest page (it was not among its candidates) and returned the second nearest, which is strictly farther. There are no ties.
+      - The LSH's page holds a gold path for 5 questions where FAISS's does not, and FAISS's for 2 where the LSH's does not.
+      - So the 3 extra questions come from which pages happen to hold gold paths, not from better search. A 5-to-2 split is far from significant (two-sided sign test, p ≈ 0.45).
+    - **Seeds:**
+      - One draw of planes and one selection sample, both with seed 0, and oracle steps, so no question encoder is involved.
+      - Every page key and query vector comes from the one retrained B (eighth note: seed 0; weights `a8f0c149…`).
+      - The figures are single values, not a mean ± std over 3 seeds. How they vary across plane seeds, or across B's training seeds, is not measured.
+    - **Timing:**
+      - For each system, only lookup time per vector is recorded (`lookup_time_us`).
+      - Each hop's `seconds` is one wall time covering both searches and the gold-path checks together, so it does not time either system on its own.
+      - The time to build the LSH tables and the FAISS index was not measured.
+    - **Pages returned:** the LSH returns fewer than k pages when it finds fewer candidates. How often that happens over all dev query vectors was not counted. On the selection sample, the chosen setting never found fewer than 5,175 candidates.
+    - **The record's `rules` field** names only the tenth and twelfth notes. The probe order is the thirteenth note's; the commit fixes the code.
+  - **A known gap, closed with the next change to `experiments/pages.py`:** `lsh` hashes `faiss_query_set.json` at the end of the run rather than when it reads it, and the record check does not compare that hash with the committed file. Here the hash equals the committed file's, so this record is unaffected.
+  - **Unchanged:**
+    - every rule in the eighth to thirteenth notes, and the eighth note's choice of B;
+    - the records `decision.json`, `store.json`, `recall_dev.json` and `faiss_query_set.json`.
 
 ## G2 (H2) in full
 

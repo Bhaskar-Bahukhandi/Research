@@ -296,6 +296,17 @@ def test_load_pages_frontier_is_the_loaded_entities(tmp_path):
     assert [a for a, _ in got] == [0, 0, 1, 1, 3] and got[-1][1] == [(3, 2, 4)]
 
 
+def test_load_pages_frontier_is_only_the_previous_level(tmp_path):
+    # steps r0, r0, r1. Level 0 loads both topic pages (0 -r0-> 1 and 0 -r0-> 3); level 1 has budget
+    # for one page and loads 1's (1 -r0-> 2), so the frontier is {1}. Level 2 must follow r0 from 1
+    # only (reaching 2); a frontier that kept the topic would also reach 3, nearer, and load 3 -r1-> 5.
+    T = [(0, 0, 1), (0, 0, 3), (1, 0, 2), (2, 1, 4), (3, 1, 5)]
+    s = np.zeros((6, 2))
+    s[1], s[3], s[2] = [1, 0], [2, 0], [3, 0]
+    _, got = _load(tmp_path, T, 6, s, [(0, 1), (0, 1), (1, 1)], k=4)
+    assert [a for a, _ in got] == [0, 0, 1, 2] and got[-1][1] == [(2, 1, 4)]
+
+
 def test_load_pages_reaches_only_through_loaded_pages(tmp_path):
     # entity 1 has two r1 pages and level 1 can load one; entity 3, nearer, is reachable only through
     # the page that was not loaded
