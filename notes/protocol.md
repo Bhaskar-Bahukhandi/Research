@@ -899,6 +899,189 @@ Each change keeps the original value visible.
   - **Unchanged:**
     - every rule in the eighth to thirteenth notes, and the eighth note's choice of B;
     - the records `decision.json`, `store.json`, `recall_dev.json` and `faiss_query_set.json`.
+- **2026-12-01, fifteenth note: Week 10, the question encoder, the answerer, and baselines A and B.** This settles the tenth note's open items (the encoder, the answerer, MetaQA's 3-hop answers) and the ninth note's (how baseline B's context is built). It is made before any encoder, answerer or baseline code is committed, and before any of them is trained. No test question has been read. Approved by me on 3 Dec 2026.
+  - **What has been run so far:** read-only scratch code outside the repository, with nothing recorded:
+    - untrained draft builds of the encoder and of A and B, to count their parameters, and CPU timings of earlier drafts of these networks on random tokens;
+    - the data checks below (train, and dev where stated), and B's context statistics on dev with the true steps, which this note does not use;
+    - while this draft was reviewed, the answerer run on dev with the true steps, with its own ranking and with entity-id ranking (in loading and answering), as a diagnostic, by two independent implementations that agree exactly.
+    - These figures are reasons for the choices below, not results. Nothing is gated on them.
+  - **What the data show** (train; dev only where stated):
+    - **Labels:** 13, 21 and 15 question-type labels for 1-, 2- and 3-hop, 49 in all, none shared between hop counts. Each maps to its own step sequence.
+    - **Templates:**
+      - With the bracketed topic replaced by one placeholder, the train questions fall into 521 templates (161, 210, 150). They are written with 124 distinct words (lowercased, split on spaces). Two of those are the placeholder: alone, and with a trailing comma in three 1-hop templates (1,990 questions).
+      - Each template has exactly one label.
+      - Every dev question uses a train template with the same label (39,138 of 39,138), and no dev word is outside the train words.
+      - So on dev the relation path is exactly a lookup from the question's wording. The encoder's accuracy is not evidence for H1.
+    - **MetaQA's answer rule:** A₁ = step₁(topic), and A_j = step_j(A_{j−1}) minus the topic for j ≥ 2, each step taken in the label's direction (the movie as head).
+      - It reproduces every 2- and 3-hop gold set: on train 118,980 of 118,980 and 114,196 of 114,196, on dev 14,872 of 14,872 and 14,274 of 14,274.
+      - 1-hop matches 90,931 of 96,106 on train and 9,478 of 9,992 on dev. MetaQA's 1-hop questions come from WikiMovies (MetaQA's README). The mismatches fit gold sets built per film, while `kb.txt` merges films that share a title. Of the 5,175 train mismatches:
+        - 5,134 have a film as topic and a gold set strictly inside the rule's; 5,033 of them have a topic with two or more release years;
+        - 38 are titles with a comma that the gold set splits ('Paris, Texas');
+        - 3 are other inconsistencies, all tags.
+      - This closes the tenth note's open item. The 47.5% of 3-hop train questions whose reach is not the gold set are those where some of the topic's own last-relation values (its director, its year and so on) are reached only through the topic itself.
+    - **Rotations alone:**
+      - For every 3-hop label, and for 6 of the 21 2-hop labels, a step is followed by its reverse, so the predicted state cancels it (twelfth note).
+      - Ranking every KB entity by ‖x_h − ψ_e‖, the topic excluded, with the true steps, gives Hits@1 0.931, 0.828 and 0.447.
+      - The sample is 5,000 train questions per hop, drawn without replacement by `numpy.random.default_rng(0)`, a fresh generator for each hop count. The same sample is used under "Why 2,048" below.
+  - **The question encoder:**
+    - **Input:** the question, lowercased and split on spaces, with the bracketed topic replaced by a placeholder. The vocabulary is 127 tokens: the 124 words of the train templates, the placeholder among them, plus padding, unknown and a classification token. The topic entity is given by the brackets.
+    - **Network:** a Transformer encoder with d = 320, 8 heads, 4 layers, feed-forward 1,280, pre-layer-norm with a final layer norm, and 32 learned positions. The classification token's output goes to one linear layer over the 49 train labels.
+    - **Size:** about 5.0M trainable parameters: 4,999,089 in a draft build. The exact count, by `rtvm.utils.count_parameters` (trainable only, tied tensors once), is recorded when the code is committed.
+      - **Why about 5M:** it is the plan's size. The task needs far less. The size matters because A and B are matched to it (ninth note), so a larger encoder would only give the baselines more capacity.
+    - **Output:** the predicted label, which gives the hop count h and the steps s₁ … s_h through `label_steps`. So h and every step are predicted, as the tenth note requires.
+      - The label set is closed: no dev label is outside the 49, and MetaQA's question types are fixed by its construction.
+    - **Training:** cross-entropy on the train labels, the three hop counts pooled.
+    - **Reported:** dev accuracy per hop and per label, with the accuracy of the template lookup (each train template's label) beside it. On dev the lookup scores 100%.
+  - **The answerer** (the page system's; it has no trainable parameters):
+    - **Input:** the pages the page system loads (tenth note: k = 10, from the encoder's predicted steps), the topic t and the predicted steps.
+    - **Candidates:** MetaQA's rule over the triples of the loaded pages: A₁ = step(s₁, {t}), and A_j = step(s_j, A_{j−1}) minus t for j ≥ 2. A forward step goes from head to tail, a backward step from tail to head.
+    - **Ranking:** by ‖x_h − ψ_e‖, ascending, ties broken by entity id, where x₀ = ψ_t and x_j = U_{s_j} x_{j−1} (Uᵀ for a backward step).
+      - This is the RotatE-style distance of the sixth and eighth notes. No ranking uses the holonomy defect.
+      - The top candidate is the answer.
+    - **When the traversal reaches nothing:** rank, the same way, the entities on the answer side of the last step's relation in the loaded pages (tails for a forward step, heads for a backward one), the topic excluded when h ≥ 2. If there are none, the question gets no answer and counts as a miss.
+    - **What this means for reading Hits@1:**
+      - With the true steps, every candidate the traversal reaches on 2- and 3-hop is a gold answer: on train and dev the rule over all of `kb.txt` gives the gold set, and over a subset it can only give less.
+      - So the page system's Hits@1 is set by the encoder's steps and by whether the loaded pages reach an answer. The rotations matter through page loading (the recall condition), through 1-hop title collisions and through the fallback.
+      - Hits@1 is therefore not evidence for the rotations' ranking.
+      - Nor is Week 12's ablation (the same answerer over the page system's pages and over FAISS's). It compares the whole loading rule with FAISS, not the ranking: a 1-hop question's loading uses no rotation while FAISS's 1-hop query set (c) does, FAISS's 2-hop set (a) is x₀ alone, and only the page system filters by relation and follows triples. This corrects the tenth note's "that ranking is what the ablation of Jan 26 tests".
+      - The ranking is tested instead by a run, reported and not gated, in which the page system's loading and the answerer rank by entity id alone, with no entity state or rotation.
+      - **Its dev outcome with the true steps is already known** from the scratch run (below): entity-id ranking gave Hits@1 of about 0.973, 0.9998 and 0.9999, against 0.976, 0.9988 and 0.9996 with the rotations.
+        - On 1-hop, where the ranking orders the answers, the rotations won 25 questions.
+        - On 2- and 3-hop, where it orders what is loaded, entity-id ranking missed fewer questions: 3 and 1, against 18 and 6.
+        - So on dev with the true steps, the rotations' ranking did not help loading. This is disclosed before any result. The loading rule stays as the tenth note fixed it.
+    - **What this means for G3:**
+      - With the true steps, wherever the loaded pages held a gold path on dev, the traversal reached a gold answer (below). The recorded dev recall@10 of the page system's loading with the true steps is 1.000, 0.9987 and 0.9702 (`recall_dev.json`).
+      - The scratch run of this answerer on dev with the true steps gave Hits@1 of about 0.976, 0.999 and 1.000, and its traversal reached a gold answer in all 9,992, 14,853 and 13,849 questions whose pages hold a gold path. It is not a record.
+      - With a wrong predicted step this can fail: the pages can still hold the label's gold path, for instance through level 0's fallback to the topic's first page, while the traversal follows the predicted relation.
+      - Hits@1 cannot exceed 1. So on a hop where the page system reaches 0.98, the condition "page Hits@1 ≥ B's − 2.0 points" holds whatever B scores. With an encoder as accurate as the template lookup, that is expected on 2- and 3-hop.
+      - On 1-hop the page system's figure, about 0.976, is below 0.98. That is not a limit of the rule: over all of `kb.txt` its candidates hold a gold answer for every 1-hop dev question.
+        - In that run, 242 of the 243 misses are among the 512 questions whose rule set strictly contains the gold set, all with a film as topic (the title collisions above), where the ranking must choose among several films' answers. The other is a title with a comma that the gold set splits ('Suddenly, Last Summer').
+        - So if the page system's 1-hop Hits@1 is close to this, as an encoder as accurate as the template lookup would make it, the 1-hop condition fails only if B scores above about 0.996.
+      - G3 in practice therefore tests the recall condition and the encoder.
+      - **How a pass is reported:** page loading recalls at least as well as FAISS, and a fixed MetaQA traversal over the loaded pages answers within 2 points of B or better. It is not reported as evidence that knowledge outside the weights matches knowledge in the weights at equal size.
+      - **Reported beside it, not gated:** the same answerer over FAISS's 10 pages, against B. The two get the same pages, but B reads only the facts that fit in its 2,048 tokens (its truncation is reported beside it). So apart from that cut, the comparison separates retrieval from reading.
+    - **The rule is MetaQA's construction, found on train.**
+      - It is built into the answerer, which computes each set A_j explicitly.
+      - A and B have to learn the rule from their training answers, which follow it. They also have to compose the hops inside the network, without writing out the intermediate entities.
+      - Both are asymmetries in the page system's favour, recorded here.
+    - **Any page set:** the answerer takes any set of pages, so Week 12's ablation (the page system's pages against FAISS's, feeding the same answerer) uses it unchanged, and the entity-id run uses it with entity-id ranking in place of the distance.
+    - **Reported per hop, for every page set it is given** (the page system's pages; FAISS's pages):
+      - Hits@1;
+      - the share of questions answered by traversal, by the fallback, and not at all, with Hits@1 within each;
+      - as a dev diagnostic, Hits@1 with the true steps used for both loading and answering.
+  - **Baselines A and B:**
+    - **One network for both:** a decoder-only Transformer with pre-layer-norm, a final layer norm, tied input and output embeddings (no output bias) and sinusoidal positions. Sinusoidal positions have no trainable parameters, so A and B are the same network at any context length.
+      - d = 256, 4 heads, 4 layers, feed-forward 896: 5,000,704 trainable parameters in a draft build with the vocabulary below, 0.03% above the encoder's draft count.
+      - The exact count is recorded when the code is committed. If it is not within 1% of the encoder's, the width changes in a dated note before any training.
+    - **Tokenizer:**
+      - A byte-level BPE of 8,192 tokens with no normaliser, so case is kept: 3,081 groups of KB names (6,164 of the 43,234) differ only by case, e.g. the actor 'Aamir Khan' and the tag 'aamir khan'.
+      - It is trained once, on train data only: the train questions as they are, and one sentence per KB triple. A and B share it.
+      - Added to it, beyond the 8,192, are 26 tokens: the 18 step tokens (9 relations × 2 directions), and ⟨q⟩, ⟨steps⟩, ⟨ans⟩, ⟨end⟩, ⟨fact⟩, ⟨topic⟩, ⟨/topic⟩ and padding.
+      - The library is pinned in `requirements.txt` before the tokenizer is trained, and the tokenizer file's sha256 is recorded with A's and B's runs.
+    - **Sequences:**
+      - A question example is ⟨q⟩ question ⟨steps⟩ s₁ … s_h ⟨ans⟩ answer ⟨end⟩.
+      - The question is the file's text with ⟨topic⟩ … ⟨/topic⟩ in place of its brackets, so A and B are told the topic, as the encoder and the answerer are.
+      - A fact sentence is head relation tail ⟨end⟩, the relation written as in `kb.txt`. In B's question examples the facts come first, each written head relation tail ⟨fact⟩, with ⟨fact⟩ in place of ⟨end⟩.
+      - Text is split at the added tokens, and each piece is BPE-encoded with one leading space, so an entity name has the same tokens everywhere.
+    - **Training data** (2026-11-07 note: training data fixed):
+      - A and B train on the same data: every KB triple as a fact sentence (133,582), and every train question as a question example, its steps being the label's and its answer one gold answer, drawn anew for each question in each epoch (seeded).
+      - The step tokens are the auxiliary target that gives A and B the same path supervision as the encoder.
+      - The page system uses the same two sources and nothing else. Its store is the retrained Cayley-block model (the bake-off's candidate B, eighth note), trained on every KB triple. Its encoder trains on the train questions and their labels. Neither sees a train answer. The answers reach it only through MetaQA's rule, written into the answerer by hand from train.
+      - For all three, dev is used only for early stopping and tuning.
+    - **Loss:** next-token cross-entropy, on the target for question examples (everything after ⟨steps⟩, ⟨end⟩ included) and on every token for fact sentences. The output layer is computed only where the loss is.
+      - A step's loss is the sum of the cross-entropies over all its loss tokens, divided by their number, taken over all the step's sequences (256, or 16 in an epoch's last step). For B, each micro-batch's summed cross-entropy is divided by the step's total number of loss tokens before its gradient is added.
+      - The dev loss is the same token-weighted mean over all dev question examples, each with its first gold answer in file order.
+    - **Answering:**
+      - The steps are decoded greedily through a prefix tree of the 49 train labels' step sequences, each closed by ⟨ans⟩. So A and B choose from the same closed set as the encoder, and their decoded h is always 1, 2 or 3.
+      - The answer is decoded by beam search of width 10 through a prefix tree of the names of the `kb.txt` entities on the answer side of the last decoded step's relation (tails for a forward step, heads for a backward one). Each name is closed by ⟨end⟩, because 1,907 names begin another (e.g. '12' and '12 Angry Men').
+      - When the decoded h is 2 or more, the topic's name cannot be closed, as MetaQA's 2- and 3-hop gold sets never hold the topic. Longer names through the topic's node stay.
+      - The complete name with the highest log-probability is the top-ranked answer. Hits@1 counts it if it equals a gold answer exactly.
+      - A's or B's steps are correct when the decoded sequence equals the label's, the same definition as the encoder's label accuracy.
+  - **Baseline B's context:**
+    - **Retrieval:**
+      - B uses the gate's FAISS system: the same 10 pages as the recall comparison, queried with the predicted states of the encoder with the same seed (its kept weights).
+      - The query set is the one chosen for the encoder's predicted hop count h (1-hop c, 2-hop a, 3-hop c), never the file's hop count. This holds on train, dev and test, and for every use of FAISS in Phase 3: the gate's recall, LSH, and Week 12's FAISS pages. Week 9 chose the set by the file, which is the same thing with oracle steps.
+      - Training contexts are built the same way, from that encoder's predictions on train, once per encoder seed. B's 4 tuning trials use encoder seed 0, so B's tuning starts after the encoder's is final.
+    - **Facts:**
+      - The distinct triples of those pages, in the order FAISS takes the pages (`take_pages`: each query's share in turn, x₀'s first, each share nearest first) and each page's own order. A triple on two of the pages is kept at its first occurrence.
+      - The facts that touch the topic (as head or tail) are then moved to the front, keeping that order.
+    - **Length:** 2,048 tokens for the facts, their separators and the question together, with the facts first and the question after them. Whole facts are dropped from the end until these fit. The target follows and is not counted.
+    - **Why 2,048:** on the same 5,000 train questions per hop, with the true steps:
+      - The 10 pages hold a median of 109, 68 and 112 distinct facts (95th percentile 238, 349 and 224; at most 339, 585 and 335).
+      - An estimated 8k BPE, trained only for this estimate on the train questions and one sentence per KB triple, with the relation written as in `kb.txt` (fixed above), gives about 10.6 tokens per fact, its separator included.
+      - Where the pages hold a gold path, the facts up to and including it number at most about 14, 83 and 201 for 99% of questions, in this order.
+      - So the limit cuts some contexts at every hop count, most often 2-hop: by that estimate, about 10%, 15% and 8% of 1-, 2- and 3-hop contexts. Counted directly, it cuts a gold path for 0, 3 and 30 of the 4,563, 4,954 and 3,106 questions whose pages hold one: under 1%, though 3-hop is close to it (0.97%).
+      - With the real tokenizer, how often facts are dropped, and how often a gold path was among them, is reported per hop.
+    - **Not counted:**
+      - B's FAISS index and the retrieved facts are external memory (ninth note).
+      - The encoder whose predicted states B's retrieval uses is a trained network, not memory. It is not counted in B either; this is new here, as the ninth note left B's retrieval open. So B uses more trained parameters than the page system: its own network plus that encoder, about 10.0M, reported beside its own count.
+      - That is the conservative direction for H1 in raw counts. The answerer's built-in rule is an asymmetry the other way (above), so equal counts do not mean equal capacity for the task.
+  - **Same size:** A and B are each within 1% of the encoder's trainable count, counted by the same function. The answerer has none. External memory is not counted (ninth note): the page store, FAISS's index and the retrieved facts. Nor is the encoder that B's retrieval uses (above).
+  - **No label at inference** (dev and test):
+    - The encoder reads only the question text.
+    - The page system's loading, FAISS (for recall and for B) and the answerer get only the encoder's predicted steps and h.
+    - A and B get only their input and decode their own steps.
+    - None of them gets the label, its steps or the file's hop count. These reach only the scoring code: the label for the gold path (recall's, and B's count of dropped gold paths) and for the steps' accuracy of the encoder, A and B, overall and, for the encoder, per label; the file's hop count to group results and to count the questions whose predicted hop count differs from it.
+    - The exception is this note's dev diagnostics with the true steps (an oracle encoder, as in Week 9). They are run by separate code and reported only as diagnostics.
+    - Tests check that the inference code cannot reach the label or the file's hop count.
+    - A question whose topic is not a `kb.txt` entity (none on train or dev) gets no pages and counts as a miss for the page system and for the answerer over FAISS's pages; B's context holds no facts, only the question. Their number is reported per split and hop count.
+  - **Tuning, seeds and runs:**
+    - **The same tuning budget for the encoder, A and B** (2026-11-07 note: counted in trials): 4 trials, the same 4 settings for each system.
+      - The learning rate is log-spaced from 10⁻⁴ to 2 × 10⁻³: 10⁻⁴ × 20^(i/3) in trial i, that is 1.0 × 10⁻⁴, 2.7 × 10⁻⁴, 7.4 × 10⁻⁴ and 2.0 × 10⁻³ in trials 0 to 3. A fixed grid replaces a random draw because the seeded draws fell mostly at the low end of the range. Dropout is 0 in trials 0 and 2 and 0.1 in trials 1 and 3. Each trial trains with model seed 0.
+      - **Fixed for all:** AdamW (β 0.9, 0.98), weight decay 0.01, 1,000 warm-up steps, then a constant rate.
+      - **Batch sizes,** fixed per system and not tuned: the encoder 256 questions; A and B 256 sequences per optimizer step. B accumulates gradients over 8 micro-batches of 32 (one of 16 in an epoch's last step), with the loss defined above.
+      - **An epoch** is every fact sentence and every train question example once (462,864 sequences), shuffled together, in a new order each epoch, by one generator seeded once with the run's seed.
+        - The shuffled sequences are cut, in that order, into chunks of 25,600. Each chunk is sorted by token length (a stable sort) and cut in that order into batches of 256; the last chunk's final batch holds the remaining 16. The batches' order is then shuffled with the run's seed.
+        - B takes each batch as consecutive micro-batches of 32: 8 for a batch of 256, and one of 16 for the batch of 16. A's batches and B's micro-batches are each padded to their longest sequence.
+        - So A and B both take ⌈462,864 / 256⌉ = 1,809 steps per epoch.
+      - **The budget is equal in count only.** The encoder's task is a lookup, and the page store's own tuning (eighth note) is not counted. For every trial of A and B, the learning rate, dropout, best epoch and dev Hits@1 per hop are reported. If B's chosen trial has the lowest or the highest learning rate of the four, that is reported as a limit of B's tuning.
+    - **Each run** trains for up to 20 epochs, with early stopping on the dev metric checked after each epoch (patience 3).
+      - No run stops before epoch 5. The cap is fixed here and is not extended after any result is seen.
+      - The dev metric is label accuracy (pooled over hop counts) for the encoder, and the mean of the three hop counts' Hits@1 for A and B, over all of dev.
+      - An epoch improves a run only if its dev metric is strictly higher than the run's best so far. A run keeps the weights of its best epoch, the earliest with the highest dev metric.
+      - Each run records its dev metric after every epoch and its best epoch. A run whose best epoch is among its last 3 at the cap is reported as still improving.
+      - A's Hits@1 is reported with the fact that it saw each fact sentence at most 20 times.
+    - **Selection:**
+      - Each system's chosen trial has the highest dev metric at its best epoch. Ties go to the lower dev loss there, then to the earlier trial. The encoder's trials are expected to tie at 1.0.
+      - The chosen trial's run is seed 0. Seeds 1 and 2 then run at its settings.
+    - **Precision:**
+      - Training uses TF32 or bf16 autocast, fixed for each system before its first trial and kept for every trial and seed. bf16 is new here: the 2026-11-07 note allowed only TF32 in training.
+      - Every dev and test evaluation, and the encoder's predictions on train that build B's contexts, run in strict FP32 (TF32 off), as in G2 and the bake-off.
+      - Each run logs its GPU and precision.
+    - **Seeds:**
+      - Seed s of the page system is encoder seed s. Its store, loading and answerer are deterministic, so its spread over seeds comes from the encoder alone.
+      - Every seed uses the one store, from the retrained Cayley-block model (the bake-off's candidate B; eighth note: seed 0), and baseline B's FAISS keys come from the same model. How the results vary with that model's training seed is not measured. A's and B's spread also covers the training of the knowledge in their weights, so the spreads are not like for like. The gate uses the means (ninth note).
+      - Seed s of B retrieves with encoder seed s.
+  - **Reported in Week 12,** per hop count, as the mean ± std over seeds (the template lookup and the true-step diagnostics are single values, not means over seeds):
+    - Hits@1 of the page system, A and B;
+    - the run with entity-id ranking in place of the rotations (above), loading and answering;
+    - the steps' accuracy of the encoder, A and B, and how many questions' predicted hop count differs from their file's;
+    - B's truncation, and how often a gold path was dropped;
+    - the answerer's figures for each page set (above), including the same answerer over FAISS's pages against B;
+    - the parameter counts, B's with its retrieval encoder beside it;
+    - Hits@1 on the 1-hop questions whose topic has two or more release years in `kb.txt`, flagged from `kb.txt` alone. This flag stands in for the title collisions but is not the same set: on train it flags 6,798 questions, 5,033 of them mismatches of the rule, and it misses the 101 film-topic mismatches whose topic has one release year;
+    - indexing time and query time, separately, for the page system, A and B, on one machine named in the record with its thread count.
+      - **Indexing**, once (it does not depend on the seed): building the page store; computing FAISS's page keys and building its index; A has none.
+      - **Query time:** the wall time per question, one at a time, from the question text to the top answer, as median and mean per hop. For the page system and B, the encoder, the retrieval (loading, or the FAISS search and the context) and the answering or decoding are also timed separately.
+      - The split this is measured on is fixed with the test-run script.
+  - **Recall's gold path stays as the twelfth note defines it.**
+    - MetaQA's rule lets the step-1 entity come back as the answer, e.g. a writer who also directed another film they wrote. The twelfth note's path (no entity twice) does not count these: they are 2,907 of the 2,908 3-hop train questions it finds with no gold path.
+    - Recall compares two systems under one definition, and its dev records are made, so it stays.
+    - Hits@1 uses MetaQA's own gold sets, so these questions can still be answered.
+  - **Code and records:** in `phase3/` and `experiments/`, outside the frozen paths, with tests committed before any training.
+    - Every run (each trial and seed of the encoder, A and B) writes its record under `results/phase3/qa/` once, with LF line endings, only from a full, clean run at HEAD on the recorded store. Dry runs get their own file names, as in the thirteenth note.
+    - Each record holds:
+      - the system, trial values, seed, GPU and precision;
+      - the dev metric after every epoch and the best epoch;
+      - the store's identity;
+      - the sha256 of the weights' raw bytes (the weights go to `runs/`).
+    - The encoder's records also hold its vocabulary file's sha256. A's and B's hold the tokenizer file's sha256 and the library's version. B's also hold its encoder's weights sha256, and the LF sha256 of `faiss_query_set.json`, taken when the file is read and checked against the committed file. That closes the fourteenth note's known gap for these runs.
+  - **Still open, each fixed in its own note before the work it affects:** how the stores for Week 12's rank sweep (r = 1, 2, 4) are trained, and which Week 12 comparisons run on test.
+  - **Unchanged:**
+    - every pre-registered rule, threshold and gate;
+    - the page format and loading;
+    - FAISS, whose query sets are now picked by the predicted hop count, as the tenth note's predicted h requires;
+    - the records of the tenth to fourteenth notes.
 
 ## G2 (H2) in full
 
