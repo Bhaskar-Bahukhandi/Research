@@ -188,8 +188,12 @@ def _reached(triples: np.ndarray, frontier: np.ndarray, step) -> np.ndarray:
     return np.unique(dst[np.isin(src, frontier)])
 
 
-def load_pages(store: PageStore, x: np.ndarray, topic: int, steps, k: int) -> list[int]:
-    """The page system's loading (tenth note); x = predicted_states(...). At most k pages."""
+def load_pages(store: PageStore, x: np.ndarray, topic: int, steps, k: int, order: str = "distance") -> list[int]:
+    """The page system's loading (tenth note); x = predicted_states(...). At most k pages.
+    order="entity_id" ranks each level's candidates by entity id alone, with no state or rotation (the
+    fifteenth note's entity-id run); x is then not read."""
+    if order not in ("distance", "entity_id"):
+        raise ValueError("order must be 'distance' or 'entity_id'")
     h = len(steps)
     level0 = store.pages_with(topic, steps[0][0]) or [store.pages_of(topic)[0]]
     loaded = level0[:k]
@@ -199,8 +203,8 @@ def load_pages(store: PageStore, x: np.ndarray, topic: int, steps, k: int) -> li
     carry = 0
     for j in range(1, h):
         budget = budgets[j - 1] + carry
-        cand = _reached(store.union(loaded), frontier, steps[j - 1])
-        if len(cand):
+        cand = _reached(store.union(loaded), frontier, steps[j - 1])     # sorted by id (np.unique)
+        if len(cand) and order == "distance":
             dist = np.linalg.norm(np.asarray(store.states[cand], dtype=np.float64) - x[j], axis=1)
             cand = cand[np.lexsort((cand, dist))]
         new, ents = [], []
