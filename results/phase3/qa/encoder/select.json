@@ -1,0 +1,79 @@
+{
+ "rule": "highest dev accuracy at the best epoch; ties to the lower dev loss there, then the earlier trial; the chosen trial's run is seed 0",
+ "chosen": {
+  "trial": 2,
+  "lr": 0.0007368062997280773,
+  "dropout": 0.0,
+  "best_epoch": 1,
+  "best_dev_accuracy": 1.0,
+  "best_dev_loss": 1.5132239923332236e-06,
+  "epochs_run": 5,
+  "still_improving": false
+ },
+ "seed_0": "trial_2",
+ "trials": [
+  {
+   "trial": 0,
+   "lr": 0.0001,
+   "dropout": 0.0,
+   "best_epoch": 1,
+   "best_dev_accuracy": 1.0,
+   "best_dev_loss": 0.0001543463149573654,
+   "epochs_run": 5,
+   "still_improving": false
+  },
+  {
+   "trial": 1,
+   "lr": 0.00027144176165949066,
+   "dropout": 0.1,
+   "best_epoch": 1,
+   "best_dev_accuracy": 1.0,
+   "best_dev_loss": 1.1005949090758804e-05,
+   "epochs_run": 5,
+   "still_improving": false
+  },
+  {
+   "trial": 2,
+   "lr": 0.0007368062997280773,
+   "dropout": 0.0,
+   "best_epoch": 1,
+   "best_dev_accuracy": 1.0,
+   "best_dev_loss": 1.5132239923332236e-06,
+   "epochs_run": 5,
+   "still_improving": false
+  },
+  {
+   "trial": 3,
+   "lr": 0.002,
+   "dropout": 0.1,
+   "best_epoch": 5,
+   "best_dev_accuracy": 1.0,
+   "best_dev_loss": 0.0002552377700340003,
+   "epochs_run": 8,
+   "still_improving": false
+  }
+ ],
+ "trial_records_sha256_lf": {
+  "trial_0": "afa071a6932bdfd254af0e71bec54f7e8962e0f4892eabcee78b09edcebf3535",
+  "trial_1": "19ededd33c560b92615ef0e75424da72cdca0077e62bb8d11adcd3e4bc527192",
+  "trial_2": "2af8360b79e018f2a2b1a510c9d7ca6b4565f1a878db97f7ce22c7013f99374d",
+  "trial_3": "6efbc4906a41677d91d180c5684a8b5f96b5cba6827e65fcbc1be520a713f1bb"
+ },
+ "vocab_sha256_lf": "c47e5d5d07883ba1b778dee22f89c927658f48c6fede6b8141a73bd101e1a392",
+ "rules": "notes/protocol.md, fifteenth note of 2026-12-01",
+ "code": {
+  "commit": "f14eec484e8ca6ba065c0800c641780526c2cbbe",
+  "dirty": false,
+  "allow_dirty": false
+ },
+ "limit": 0,
+ "versions": {
+  "python": "3.13.7",
+  "torch": "2.8.0+cpu",
+  "cuda": null,
+  "numpy": "2.3.3"
+ },
+ "questions_record_sha256_lf": "ce8ec65cc65d33d9dcfbabb33edc3a371ad77306708e034e3237b7f3013d0801",
+ "store_record_sha256_lf": "3a0d25e3d5e7f46341617c4c7385cde071514c4d8b0355d9f176bdc01678f511",
+ "created": "2026-12-04 09:16:58"
+}
