@@ -1,0 +1,193 @@
+{
+ "system": "encoder",
+ "run": "trial_2",
+ "trial": 2,
+ "lr": 0.0007368062997280773,
+ "dropout": 0.0,
+ "seed": 0,
+ "complete": true,
+ "epochs_run": 5,
+ "epochs_this_process": 5,
+ "best_epoch": 1,
+ "still_improving": false,
+ "steps": 6435,
+ "history": [
+  {
+   "epoch": 1,
+   "train_loss": 0.24933234506995297,
+   "dev_accuracy": 1.0,
+   "dev_accuracy_per_hop": {
+    "1-hop": 1.0,
+    "2-hop": 1.0,
+    "3-hop": 1.0
+   },
+   "dev_loss": 1.5132239923332236e-06,
+   "steps": 1287,
+   "seconds": 91.7,
+   "device": "Tesla T4"
+  },
+  {
+   "epoch": 2,
+   "train_loss": 1.4419329980601352e-07,
+   "dev_accuracy": 1.0,
+   "dev_accuracy_per_hop": {
+    "1-hop": 1.0,
+    "2-hop": 1.0,
+    "3-hop": 1.0
+   },
+   "dev_loss": 7.364914722529647e-08,
+   "steps": 2574,
+   "seconds": 91.1,
+   "device": "Tesla T4"
+  },
+  {
+   "epoch": 3,
+   "train_loss": 3.8617155161873794e-08,
+   "dev_accuracy": 1.0,
+   "dev_accuracy_per_hop": {
+    "1-hop": 1.0,
+    "2-hop": 1.0,
+    "3-hop": 1.0
+   },
+   "dev_loss": 9.397424349799621e-08,
+   "steps": 3861,
+   "seconds": 91.0,
+   "device": "Tesla T4"
+  },
+  {
+   "epoch": 4,
+   "train_loss": 4.067057732424862e-08,
+   "dev_accuracy": 1.0,
+   "dev_accuracy_per_hop": {
+    "1-hop": 1.0,
+    "2-hop": 1.0,
+    "3-hop": 1.0
+   },
+   "dev_loss": 2.7909310418294808e-08,
+   "steps": 5148,
+   "seconds": 90.8,
+   "device": "Tesla T4"
+  },
+  {
+   "epoch": 5,
+   "train_loss": 4.005114750992876e-08,
+   "dev_accuracy": 1.0,
+   "dev_accuracy_per_hop": {
+    "1-hop": 1.0,
+    "2-hop": 1.0,
+    "3-hop": 1.0
+   },
+   "dev_loss": 2.5408651183056463e-08,
+   "steps": 6435,
+   "seconds": 90.9,
+   "device": "Tesla T4"
+  }
+ ],
+ "best_dev_accuracy": 1.0,
+ "best_dev_loss": 1.5132239923332236e-06,
+ "best_dev": {
+  "pooled": 1.0,
+  "per_hop": {
+   "1-hop": 1.0,
+   "2-hop": 1.0,
+   "3-hop": 1.0
+  },
+  "per_label": {
+   "actor_to_movie": 1.0,
+   "actor_to_movie_to_actor": 1.0,
+   "actor_to_movie_to_director": 1.0,
+   "actor_to_movie_to_genre": 1.0,
+   "actor_to_movie_to_language": 1.0,
+   "actor_to_movie_to_writer": 1.0,
+   "actor_to_movie_to_year": 1.0,
+   "director_to_movie": 1.0,
+   "director_to_movie_to_actor": 1.0,
+   "director_to_movie_to_director": 1.0,
+   "director_to_movie_to_genre": 1.0,
+   "director_to_movie_to_language": 1.0,
+   "director_to_movie_to_writer": 1.0,
+   "director_to_movie_to_year": 1.0,
+   "movie_to_actor": 1.0,
+   "movie_to_actor_to_movie": 1.0,
+   "movie_to_actor_to_movie_to_director": 1.0,
+   "movie_to_actor_to_movie_to_genre": 1.0,
+   "movie_to_actor_to_movie_to_language": 1.0,
+   "movie_to_actor_to_movie_to_writer": 1.0,
+   "movie_to_actor_to_movie_to_year": 1.0,
+   "movie_to_director": 1.0,
+   "movie_to_director_to_movie": 1.0,
+   "movie_to_director_to_movie_to_actor": 1.0,
+   "movie_to_director_to_movie_to_genre": 1.0,
+   "movie_to_director_to_movie_to_language": 1.0,
+   "movie_to_director_to_movie_to_writer": 1.0,
+   "movie_to_director_to_movie_to_year": 1.0,
+   "movie_to_genre": 1.0,
+   "movie_to_imdbrating": 1.0,
+   "movie_to_imdbvotes": 1.0,
+   "movie_to_language": 1.0,
+   "movie_to_tags": 1.0,
+   "movie_to_writer": 1.0,
+   "movie_to_writer_to_movie": 1.0,
+   "movie_to_writer_to_movie_to_actor": 1.0,
+   "movie_to_writer_to_movie_to_director": 1.0,
+   "movie_to_writer_to_movie_to_genre": 1.0,
+   "movie_to_writer_to_movie_to_language": 1.0,
+   "movie_to_writer_to_movie_to_year": 1.0,
+   "movie_to_year": 1.0,
+   "tag_to_movie": 1.0,
+   "writer_to_movie": 1.0,
+   "writer_to_movie_to_actor": 1.0,
+   "writer_to_movie_to_director": 1.0,
+   "writer_to_movie_to_genre": 1.0,
+   "writer_to_movie_to_language": 1.0,
+   "writer_to_movie_to_writer": 1.0,
+   "writer_to_movie_to_year": 1.0
+  },
+  "loss": 1.5132239923332236e-06
+ },
+ "parameters": 4999089,
+ "sessions": [
+  {
+   "device": "Tesla T4",
+   "tf32_effective": false,
+   "started": "2026-12-04 02:49:26",
+   "python": "3.13.16",
+   "torch": "2.11.0+cu130",
+   "cuda": "13.0",
+   "numpy": "2.1.3",
+   "first_epoch": 1,
+   "last_epoch": 5,
+   "seconds": 455.5
+  }
+ ],
+ "train_seconds": 455.5,
+ "devices": [
+  "Tesla T4"
+ ],
+ "training_precision": "TF32 allowed; in effect only where a session's tf32_effective is true",
+ "evaluation_precision": "strict FP32",
+ "deterministic_algorithms": "warn_only",
+ "cublas_workspace_config": ":4096:8",
+ "weights": {
+  "path": "runs/phase3/qa/encoder/trial_2.pt",
+  "sha256": "6179d5ed5fdc7616e13971b751a5ec531302eccca8321ed11558ca031e5eb669"
+ },
+ "vocab_sha256_lf": "c47e5d5d07883ba1b778dee22f89c927658f48c6fede6b8141a73bd101e1a392",
+ "select_record_sha256_lf": null,
+ "rules": "notes/protocol.md, fifteenth note of 2026-12-01",
+ "code": {
+  "commit": "cdb5eaac16eb44819122f28a4a938a4790e12a92",
+  "dirty": false,
+  "allow_dirty": false
+ },
+ "limit": 0,
+ "versions": {
+  "python": "3.13.16",
+  "torch": "2.11.0+cu130",
+  "cuda": "13.0",
+  "numpy": "2.1.3"
+ },
+ "questions_record_sha256_lf": "ce8ec65cc65d33d9dcfbabb33edc3a371ad77306708e034e3237b7f3013d0801",
+ "store_record_sha256_lf": "3a0d25e3d5e7f46341617c4c7385cde071514c4d8b0355d9f176bdc01678f511",
+ "created": "2026-12-04 02:57:12"
+}
