@@ -1,0 +1,282 @@
+{
+ "rules": "notes/protocol.md, fifteenth note of 2026-12-01 (loading: tenth and twelfth notes of 2026-11-30)",
+ "split": "dev",
+ "system": "page system answerer",
+ "run": "dev_seed_2",
+ "steps": "the encoder's predicted labels",
+ "k": 10,
+ "page_sets": {
+  "pages": "the page system's loading (tenth note), k = 10, ranked by distance",
+  "faiss": "FAISS's 10 pages, the query set chosen for the predicted hop count",
+  "entity_id": "the page system's loading and the answerer ranked by entity id alone"
+ },
+ "sources": [
+  "traversal",
+  "fallback",
+  "none"
+ ],
+ "encoder": {
+  "seed": 2,
+  "run": "seed_2",
+  "record_sha256_lf": "73bf799ba4782dd1dd3b53dcb651a6b575bdaf95f09fdde397d6733508899f0e",
+  "weights_sha256": "a5762c060f3f63c92ab9182e0b22c93562141274db5f2242326cada3e7c2cb8e",
+  "vocab_sha256_lf": "c47e5d5d07883ba1b778dee22f89c927658f48c6fede6b8141a73bd101e1a392",
+  "select_record_sha256_lf": "e6c7367b66226653e990609b95735e4e05d1fa656d02b2c24d159df0af7e79af"
+ },
+ "encoder_inference": {
+  "device": "cpu",
+  "precision": "strict FP32 (TF32 off: phase3.encoder.logits_of)",
+  "torch_threads": 8
+ },
+ "store": {
+  "manifest_sha256_lf": "3a0d25e3d5e7f46341617c4c7385cde071514c4d8b0355d9f176bdc01678f511",
+  "is_recorded_store": true,
+  "kb_triples_sha256": "969d373b0ce8abfcbd7860445303f5cd28e15a60c7122d668082e9d3ee2e13f3"
+ },
+ "faiss_query_sets": {
+  "sets": {
+   "1": "c",
+   "2": "a",
+   "3": "c"
+  },
+  "sha256_lf": "92997df845566c694473c5f2f72070bbc34b23119aa1c741f54fb9744b987de2",
+  "is_committed": true
+ },
+ "hops": {
+  "1-hop": {
+   "questions": 9992,
+   "topic_not_in_kb": 0,
+   "predicted_hop_differs": 0,
+   "label_accuracy": 1.0,
+   "pages": {
+    "hits_at_1": 0.9756805444355484,
+    "sources": {
+     "traversal": {
+      "count": 9992,
+      "share": 1.0,
+      "hits_at_1": 0.9756805444355484
+     },
+     "fallback": {
+      "count": 0,
+      "share": 0.0,
+      "hits_at_1": null
+     },
+     "none": {
+      "count": 0,
+      "share": 0.0,
+      "hits_at_1": null
+     }
+    },
+    "pages_loaded_mean": 1.00080064051241,
+    "multi_release_year_topic": {
+     "questions": 691,
+     "hits_at_1": 0.6599131693198264
+    }
+   },
+   "faiss": {
+    "hits_at_1": 0.9687750200160128,
+    "sources": {
+     "traversal": {
+      "count": 9208,
+      "share": 0.921537229783827,
+      "hits_at_1": 0.9758905299739357
+     },
+     "fallback": {
+      "count": 780,
+      "share": 0.07806244995996797,
+      "hits_at_1": 0.8897435897435897
+     },
+     "none": {
+      "count": 4,
+      "share": 0.00040032025620496394,
+      "hits_at_1": 0.0
+     }
+    },
+    "pages_loaded_mean": 10.0,
+    "multi_release_year_topic": {
+     "questions": 691,
+     "hits_at_1": 0.6497829232995659
+    }
+   },
+   "entity_id": {
+    "hits_at_1": 0.9731785428342674,
+    "sources": {
+     "traversal": {
+      "count": 9992,
+      "share": 1.0,
+      "hits_at_1": 0.9731785428342674
+     },
+     "fallback": {
+      "count": 0,
+      "share": 0.0,
+      "hits_at_1": null
+     },
+     "none": {
+      "count": 0,
+      "share": 0.0,
+      "hits_at_1": null
+     }
+    },
+    "pages_loaded_mean": 1.00080064051241,
+    "multi_release_year_topic": {
+     "questions": 691,
+     "hits_at_1": 0.61794500723589
+    }
+   },
+   "seconds": 8.1
+  },
+  "2-hop": {
+   "questions": 14872,
+   "topic_not_in_kb": 0,
+   "predicted_hop_differs": 0,
+   "label_accuracy": 1.0,
+   "pages": {
+    "hits_at_1": 0.998789671866595,
+    "sources": {
+     "traversal": {
+      "count": 14854,
+      "share": 0.998789671866595,
+      "hits_at_1": 1.0
+     },
+     "fallback": {
+      "count": 0,
+      "share": 0.0,
+      "hits_at_1": null
+     },
+     "none": {
+      "count": 18,
+      "share": 0.0012103281334050564,
+      "hits_at_1": 0.0
+     }
+    },
+    "pages_loaded_mean": 3.0816971490048415
+   },
+   "faiss": {
+    "hits_at_1": 0.9912587412587412,
+    "sources": {
+     "traversal": {
+      "count": 14705,
+      "share": 0.9887708445400754,
+      "hits_at_1": 1.0
+     },
+     "fallback": {
+      "count": 105,
+      "share": 0.007060247444862829,
+      "hits_at_1": 0.3523809523809524
+     },
+     "none": {
+      "count": 62,
+      "share": 0.004168908015061861,
+      "hits_at_1": 0.0
+     }
+    },
+    "pages_loaded_mean": 10.0
+   },
+   "entity_id": {
+    "hits_at_1": 0.9997982786444325,
+    "sources": {
+     "traversal": {
+      "count": 14869,
+      "share": 0.9997982786444325,
+      "hits_at_1": 1.0
+     },
+     "fallback": {
+      "count": 0,
+      "share": 0.0,
+      "hits_at_1": null
+     },
+     "none": {
+      "count": 3,
+      "share": 0.0002017213555675094,
+      "hits_at_1": 0.0
+     }
+    },
+    "pages_loaded_mean": 3.0816971490048415
+   },
+   "seconds": 17.7
+  },
+  "3-hop": {
+   "questions": 14274,
+   "topic_not_in_kb": 0,
+   "predicted_hop_differs": 0,
+   "label_accuracy": 1.0,
+   "pages": {
+    "hits_at_1": 0.9995796553173603,
+    "sources": {
+     "traversal": {
+      "count": 14267,
+      "share": 0.9995095978702536,
+      "hits_at_1": 1.0
+     },
+     "fallback": {
+      "count": 4,
+      "share": 0.00028022978842650974,
+      "hits_at_1": 0.25
+     },
+     "none": {
+      "count": 3,
+      "share": 0.0002101723413198823,
+      "hits_at_1": 0.0
+     }
+    },
+    "pages_loaded_mean": 7.467913689225164
+   },
+   "faiss": {
+    "hits_at_1": 0.793540703376769,
+    "sources": {
+     "traversal": {
+      "count": 9629,
+      "share": 0.6745831581897156,
+      "hits_at_1": 1.0
+     },
+     "fallback": {
+      "count": 4579,
+      "share": 0.320793050301247,
+      "hits_at_1": 0.37082332386984057
+     },
+     "none": {
+      "count": 66,
+      "share": 0.004623791509037411,
+      "hits_at_1": 0.0
+     }
+    },
+    "pages_loaded_mean": 10.0
+   },
+   "entity_id": {
+    "hits_at_1": 0.9999299425528934,
+    "sources": {
+     "traversal": {
+      "count": 14273,
+      "share": 0.9999299425528934,
+      "hits_at_1": 1.0
+     },
+     "fallback": {
+      "count": 0,
+      "share": 0.0,
+      "hits_at_1": null
+     },
+     "none": {
+      "count": 1,
+      "share": 7.005744710662743e-05,
+      "hits_at_1": 0.0
+     }
+    },
+    "pages_loaded_mean": 7.470575872215217
+   },
+   "seconds": 26.9
+  }
+ },
+ "code": {
+  "commit": "57cfff9411cd3af66202bd70380d209d8ea90ed0",
+  "dirty": false,
+  "allow_dirty": false
+ },
+ "limit": 0,
+ "versions": {
+  "python": "3.13.7",
+  "numpy": "2.3.3",
+  "torch": "2.8.0+cpu",
+  "faiss": "1.16.0"
+ },
+ "created": "2026-12-04 13:31:10"
+}
