@@ -1082,6 +1082,162 @@ Each change keeps the original value visible.
     - the page format and loading;
     - FAISS, whose query sets are now picked by the predicted hop count, as the tenth note's predicted h requires;
     - the records of the tenth to fourteenth notes.
+- **2026-12-04, sixteenth note: the Week 10 records (the question encoder, and the answerer on dev), and disclosures.** A record of results, of the choices fixed in code before any recorded run, of the dry runs before the code commits (two of which trained the encoder before its tests were committed, a departure from the fifteenth note's order), and of how the records were made. No rule, threshold or gate changes, and no choice made in the fifteenth note changes. No test question has been read. Approved by me on 6 Dec 2026.
+  - **The records.** Each comes from a full, clean run at HEAD, is written once with LF line endings, and holds no local path. Each names the recorded store by the LF sha256 of `results/phase3/pages/store.json`, `3a0d25e3…`. The answerer's runs used that store. Its runner refuses any other unless `--allow-dirty` is given (dry runs only), and never writes a record from another. The encoder does not read the store.
+    - **Encoder** (`results/phase3/qa/encoder/`):
+      - `vocab.json` and `lookup_dev.json`: run at `38d14e3`, committed in `0010408`;
+      - `trial_0.json` to `trial_3.json`: run on Kaggle at `cdb5eaa`, committed in `f14eec4`;
+      - `select.json`: run at `f14eec4`, committed in `ba38854`;
+      - `seed_1.json` and `seed_2.json`: run on Kaggle at `ba38854`, committed in `e4044b2`.
+      - The encoder's code is the same at all of these commits. After `38d14e3`, only the Kaggle launcher (`cdb5eaa`) and record files were added.
+    - **Answerer** (`results/phase3/qa/answerer/`):
+      - `dev_oracle.json`: run at `cd9a459`, committed in `11160a2`;
+      - `dev_seed_0.json`, `dev_seed_1.json` and `dev_seed_2.json`: each run at the commit before it, committed in `5501b06`, `57cfff9` and `d21fb16`.
+      - Between `cd9a459` and `57cfff9` only these record files changed, so all four runs used the same code.
+  - **Clean trees, and how the records were kept out of them:**
+    - The record check counts an untracked file as a dirty tree. So a new record blocks the next recorded run until it is committed or moved.
+    - **`vocab.json` was moved aside** (out of the repository) while `lookup` ran at `38d14e3`, and moved back unchanged afterwards. `lookup` does not read it. The message of commit `0010408` says so.
+    - **On Kaggle,** the launcher (`experiments/kaggle_encoder.py`) moves each run's record out of the session's clone as soon as it is written: it is copied to a `.tmp` file, renamed into `/kaggle/working/results/phase3/qa/encoder/`, and the clone's copy is deleted. So the next run starts from a clean tree. The committed records are those files, byte for byte.
+    - **The answerer's records** were instead committed one at a time, each before the next run, so nothing was moved. That is why each names a different commit.
+  - **Also recorded: the dry runs before each code commit.** They ran on uncommitted code (`--allow-dirty`), under their own file names in `runs/`, which git ignores. Nothing from them goes into any record.
+    - **Encoder,** 3 Dec, on the CPU, at `a40ed6d` with the encoder's code not yet committed:
+      - `vocab`, and `lookup` over all of dev (1.0, as the fifteenth note found);
+      - training at trial 3's settings with `--limit 300`, which then took the first 300 questions of each hop count's train and dev files: 6 epochs of 4 steps, all inside the 1,000-step warm-up, so it barely trained: best dev accuracy 0.0089;
+      - training at trial 3's settings with `--limit 2000`, 2,000 questions of each hop count spread over each file, as the committed `--limit` takes them: 11 epochs, best at epoch 8, with dev accuracy 0.9998 (5,999 of 6,000) and dev loss 0.0053.
+      - Run again with the committed code on the same questions, both reproduce bit for bit: every epoch's history, and the kept weights. So the computation they exercise did not change after them. What changed after the first is how `--limit` picks its questions and what the record holds. The first run's record has no determinism fields, and those settings act only on a GPU, so these CPU runs do not test them. The reruns are not kept in the repository.
+      - This departs from the fifteenth note's order, which asks for tests committed before any training: these two dry runs trained the encoder before its code and tests were committed (in `38d14e3`). Every recorded run came after that commit.
+    - **Answerer,** 4 Dec, at `e4044b2` with the answerer's code not yet committed: the dev runner with `--limit 50` (50 dev questions of each hop count), for encoder seed 0, the oracle and seed 1. On those questions, their answers equal the recorded runs' exactly.
+  - **The encoder:**
+    - **Size:** 4,999,089 trainable parameters, by `rtvm.utils.count_parameters`, the fifteenth note's draft count.
+    - **Tests:** the 36 tests of `tests/test_encoder.py`, committed with the code, include a check that inference reads only the question text.
+    - **Choices the fifteenth note left open,** fixed in the code's docstring at `38d14e3`, before any recorded trial:
+      - GELU in the feed-forward;
+      - an epoch is every train question once (329,282, hop counts pooled): one uniform permutation per epoch, cut into batches of 256, so 1,287 steps with a last batch of 66, and no length sorting;
+      - dropout (trials 1 and 3) acts only inside the encoder layers, not on the embeddings;
+      - weight decay 0.01 on every parameter, embeddings and layer norms included;
+      - the dev loss (selection's tie-break) is the mean cross-entropy over the dev questions, in FP32;
+      - `torch.use_deterministic_algorithms(True, warn_only=True)`, with `CUBLAS_WORKSPACE_CONFIG` set to `:4096:8`.
+    - **Precision:**
+      - Of the fifteenth note's TF32 or bf16, the encoder's code allows TF32 in training.
+      - The runs used a Tesla T4, which has no TF32, and every session recorded `tf32_effective` as false. So training ran in plain FP32.
+      - Evaluation is strict FP32.
+    - **Where:** Kaggle, on one Tesla T4, with torch 2.11.0+cu130, CUDA 13.0, Python 3.13.16 and NumPy 2.1.3. The trials took one Kaggle session and seeds 1 and 2 another: 0.64 h and 0.29 h, by each session's `status.json`.
+      - The sessions' logs, `status.json` files and smoke runs are kept in `runs/phase3/qa/encoder/kaggle/`, which git ignores. They are not records.
+      - Each session cloned the commit. It fetched only MetaQA's 12 train and dev question files, from the Drive ids in `saved/metaqa/questions.json`, and checked each against its sha256 there. No test file was fetched.
+      - Its preflight ran `tests/test_encoder.py` (36 tests), which passed.
+      - The records' times carry no time zone. Those written on Kaggle (`trial_*.json`, `seed_*.json`) fit UTC and the others are India time, so `seed_1.json`'s 03:56 is after `select.json`'s 09:16. The commits each record names fix the order.
+    - **Trials,** all with model seed 0. Every trial's dev accuracy at its best epoch is 1.0, pooled, per hop and per label:
+
+      | Trial | Learning rate | Dropout | Epochs run | Best epoch | Dev loss at best | Train seconds |
+      | --- | --- | --- | --- | --- | --- | --- |
+      | 0 | 1.0 × 10⁻⁴ | 0 | 5 | 1 | 1.5 × 10⁻⁴ | 449 |
+      | 1 | 2.7 × 10⁻⁴ | 0.1 | 5 | 1 | 1.1 × 10⁻⁵ | 481 |
+      | 2 | 7.4 × 10⁻⁴ | 0 | 5 | 1 | 1.5 × 10⁻⁶ | 456 |
+      | 3 | 2.0 × 10⁻³ | 0.1 | 8 | 5 | 2.6 × 10⁻⁴ | 765 |
+
+      - Trials 0 to 2 reach 1.0 at epoch 1 and keep it, so patience and the 5-epoch minimum stop them at epoch 5.
+      - Trial 3 is less stable. Its dev accuracy is 0.9996 and 0.9998 at epochs 1 and 2, falls to 0.9921 at epoch 3, and recovers to 0.9985 at epoch 4. It reaches 1.0 at epochs 5 and 6, then is 0.9980 and 0.99997 at epochs 7 and 8, where patience stops it.
+      - No trial or seed reached the 20-epoch cap, so none is reported as still improving.
+    - **The template lookup** (`lookup_dev.json`) also scores 1.0 on dev, pooled, per hop and per label, with 0 unseen templates. On dev, then, the encoder is no better than the lookup, as the fifteenth note expected.
+    - **Selection** (`select.json`): all four trials tie at 1.0, so the lower dev loss at the best epoch decides. That gives **trial 2** (learning rate 7.4 × 10⁻⁴, dropout 0), whose run is seed 0.
+      - **What that compared:** the best epoch is the earliest with the highest accuracy, so the tie-break compared trials 0 to 2 after one epoch and trial 3 after five.
+        - Among trials 0 to 2, the loss after one epoch falls as the learning rate rises (trial 1 also has dropout 0.1). The tie-break chose the trial that fitted fastest, not one that is more accurate on dev.
+        - From epoch 2 to 5, each of trials 0 to 2 has a dev loss below 10⁻⁶ at every epoch. The kept weights are epoch 1's, as the rule requires.
+      - **Seeds 1 and 2** use trial 2's settings. Their dev accuracy is 1.0 at every epoch; patience and the 5-epoch minimum stop both at epoch 5, with the best at epoch 1, where their dev losses are 4.1 × 10⁻⁶ and 5.2 × 10⁻⁵.
+        - At one setting, the tie-break's statistic thus varies over seeds by a factor of about 34 (1.5 × 10⁻⁶ to 5.2 × 10⁻⁵). That is more than the factor of about 7 that separated trial 2 from trial 1.
+        - So the choice between those two trials lies within seed variation. It changes nothing on dev, where every run's kept weights give the right label for every question.
+    - **Determinism:**
+      - During training, PyTorch warned that the backward pass of memory-efficient attention defaults to a non-deterministic algorithm (`warn_only` lets it run).
+      - In each session, two smoke runs from scratch reached identical weights and per-epoch history. They used trial 3's settings and the committed `--limit 300`, which spreads its questions over each file, unlike the dry run above. They ran to the 20-epoch cap and were never recorded. All four, across both sessions, have the same weights (sha256 `9acba6bc…`). This is reported, not required.
+      - No full run was repeated, so whether full runs reproduce bit for bit is not known.
+  - **The answerer:**
+    - **The code** is committed in `cd9a459`:
+      - `phase3/answerer.py`;
+      - `phase3/artifacts.py`, which loads the store, FAISS's query sets and the encoder;
+      - the dev runner `experiments/answerer.py`;
+      - `tests/test_answerer.py`.
+      - `phase3/pages.py`'s `load_pages` gains an `order` option for the entity-id run, whose loading the fifteenth note defines. `order="entity_id"` only skips the sort by distance. The default, `order="distance"`, is unchanged: it is the loading that made `recall_dev.json`.
+    - **Choices the fifteenth note left open,** fixed in the answerer's docstring, committed in `cd9a459` before any recorded run:
+      - distances are computed in float64 from the store's float32 states, as the page loading does;
+      - Hits@1 counts the top answer if its `kb.txt` name equals a gold answer exactly;
+      - FAISS's queries for all the questions of a dev file are searched in one batch: three searches per run, one per hop count. The flat index is exact. The recorded recall runs also searched each hop count's questions in one batch (there, one batch per query set).
+    - **Encoder inference** runs on the CPU in strict FP32 (TF32 off). The record holds the device, the precision and the thread count (8).
+    - **Checks before a record:**
+      - The store is refused if its weights hash differs from `weights.json`, or if it was built from another `kb.txt`. The second check is new: the store's `kb_triples_sha256` is compared with the loaded kb.
+      - FAISS's query sets are refused unless `faiss_query_set.json` equals the committed file. Its LF sha256 is taken when it is read and is in the record, which closes the fourteenth note's known gap for these runs.
+      - The encoder is refused unless all of these hold:
+        - its record and `select.json` come from full, clean runs;
+        - seed 0 is the exact trial record `select.json` hashed, and seeds 1 and 2 name that `select.json`;
+        - the settings and the vocabulary are the selection's;
+        - the weights are at `runs/phase3/qa/encoder/<run>.pt` with the recorded sha256.
+      - Every check that can refuse a run, and the sha256 check of each dev file, comes before the encoder is loaded. After the run, two conditions are checked again before the record is written: HEAD must still be the run's commit, and the record must still not exist. The tree is not checked again.
+      - Tests check that inference reaches neither the label nor the file's hop count.
+      - The oracle diagnostic is the dev runner's separate `oracle` command. Only it uses the labels as steps, and a test checks that `run` never does.
+    - **Review:**
+      - Two independent reviews, read-only and barred from MetaQA's test question files, found the answerer's logic right. The first reproduced the fifteenth note's dev diagnostic (true steps) with its own code, and the oracle record later matched it exactly. They found test gaps and missing record checks, all fixed before the commit; the checks above are among those fixes.
+      - All 128 deliberately broken versions of the code committed in `cd9a459` (the reviews' and further ones) fail at least one test.
+      - The full suite, run on this code just before the commit, gave 423 passed and 3 skipped (GPU-only).
+      - The reviews' outputs, the broken versions and that test run are not kept in the repository.
+    - **One fix narrowed an existing test.** The 1-hop gold-set test had excused every `tag_to_movie` question. It now excuses only titles with a comma that the gold set splits.
+      - The test checks two fixed draws of 300 train questions per hop count: `default_rng(0)`, and `default_rng(182)`, chosen because its draw holds 2 comma splits ('Suddenly, Last Summer'), so that the excuse is exercised.
+      - Neither draw holds a tag inconsistency, which the test does not excuse. Over all of 1-hop train it would fail on the 2 below.
+      - In one check over the full files, outside the tests: over all of 1-hop train, 40 gold sets are not inside the rule's set over `kb.txt`, namely the fifteenth note's 38 comma splits and 2 of its 3 tag inconsistencies.
+      - On dev there are 2, both comma splits.
+  - **The dev records.** Hits@1 by page set, on 9,992, 14,872 and 14,274 questions:
+
+    | Hops | Page system's pages | FAISS's 10 pages | Entity-id run |
+    | --- | --- | --- | --- |
+    | 1 | 0.9757 | 0.9688 | 0.9732 |
+    | 2 | 0.9988 | 0.9913 | 0.9998 |
+    | 3 | 0.9996 | 0.7935 | 0.9999 |
+
+    - **The three seeds equal the oracle question for question.**
+      - Each seed's label accuracy is 1.0 at every hop count. No predicted hop count differs from the file's, and no topic falls outside `kb.txt`.
+      - So each seed's per-question answers (the `.npz` files in `runs/`) and per-page-set reports are exactly the oracle's.
+      - On dev, then, the page system's Hits@1 has no spread over seeds. These figures measure the loading and the answerer, not the encoder.
+    - **Against the fifteenth note's scratch diagnostic:** the same.
+      - The page system misses 243, 18 and 6 questions; the entity-id run misses 268, 3 and 1.
+      - On 1-hop the rotations' ranking wins by 25 questions. On 2- and 3-hop, entity-id loading misses fewer.
+    - **Where the answers come from:**
+      - **Page system:**
+        - The traversal answers every 1-hop question.
+        - On 2-hop, 18 questions get no answer: their loaded pages hold no entity, apart from the topic, on the answer side of the last step's relation.
+        - On 3-hop, 4 questions fall back (1 right) and 3 get no answer.
+      - **Every page set:** on 2- and 3-hop the traversal's answers are all right, as the fifteenth note showed they must be with the true steps.
+      - **FAISS's pages:**
+        - 1-hop: 780 questions fall back (Hits@1 0.890) and 4 get no answer.
+        - 2-hop: 105 fall back (0.352) and 62 get no answer.
+        - 3-hop: 4,579 fall back, 32% of questions (Hits@1 0.371), and 66 get no answer.
+    - **Pages loaded,** averaged over every question: 1.001, 3.082 and 7.468 pages per question for the page system, against FAISS's 10.
+      - The entity-id run loads as many pages as the page system on every 1- and 2-hop question. On 1-hop they are the same pages, since level 0 is not ranked. On 2-hop it loads other pages for some questions, which is why it misses 3 rather than 18. On 3-hop it loads 7.471.
+      - `recall_dev.json` gives 7.54 for the same loading on 3-hop at k = 10, because it averages only over the 13,902 questions with a gold path in `kb.txt`.
+    - **3-hop Hits@1, 0.9996, is above the page system's 3-hop recall@10, 0.9702** (`recall_dev.json`), because the two count different paths.
+      - Recall asks whether the pages hold the twelfth note's gold path, which visits no entity twice. MetaQA's rule, and its gold sets, also reach answers through an entity visited twice (fifteenth note).
+      - The traversal answers 14,267 3-hop questions, all of them right. They include all 13,849 that recall counts.
+      - In each of the other 418, every path of the rule through the loaded pages visits an entity twice: the step-1 entity comes back as the answer. 372 of them have no gold path anywhere in `kb.txt` (`recall_dev.json`'s 372), and 46 have one in `kb.txt` but not in their pages.
+      - On 2-hop the traversal answers one question more than recall counts (14,854 against 14,853). `kb.txt` merges the film and the writer 'Malcolm X' (it holds 'Malcolm X written_by Malcolm X'), so that question's only path visits its topic twice.
+    - **1-hop topics with two or more release years:** 691 questions, Hits@1 0.660 for the page system, 0.650 for FAISS's pages and 0.618 for the entity-id run.
+      - The flag stands in for the fifteenth note's title collisions (the 512 dev questions whose rule set over `kb.txt` strictly contains the gold set) but is not the same set. It holds 502 of them, and 189 questions whose rule set is the gold set, all of which the page system answers right.
+      - The page system's 243 misses are as in the fifteenth note's scratch run: 242 are collisions, 235 of them flagged and 7 not, and the other is the comma title ('Suddenly, Last Summer').
+    - **For G3** (decided on test, on means over the three seeds; ninth note): if the page system scores on test as on dev, the Hits@1 condition can fail only on 1-hop, and only if B's mean 1-hop Hits@1 is above 0.99568 (the page system's 0.97568 plus 2.0 points). G3 would then turn on recall and on B's 1-hop score, as the fifteenth note expected.
+  - **What to read with these numbers:**
+    - **Dev only:**
+      - Whether test questions use only train templates has not been checked, since no test question has been read.
+      - So whether the encoder is also perfect on test, and the page system's spread over seeds there, are open.
+    - **One store:** from the retrained Cayley-block model (the bake-off's candidate B; eighth note: seed 0), as the fifteenth note fixed. How the results vary with that model's training seed is not measured.
+    - **Two environments:**
+      - The encoder was trained and evaluated on the GPU with torch 2.11.0, and predicts on the CPU with torch 2.8.0 (Python 3.13.7, NumPy 2.3.3, FAISS 1.16.0).
+      - Its dev accuracy is 1.0 in both.
+    - **Timing:** each hop count's `seconds` is one wall time over all three page sets together: the labels (the encoder's prediction; the oracle only reads them), the loading (for FAISS's pages, its search), the answering and the scoring. Computing FAISS's page keys and building its index come before it and are not recorded. It is not a query time; Week 12 measures that (fifteenth note).
+  - **Next:** baselines A and B, as the fifteenth note fixes them.
+    - The tokenizer's library is pinned in `requirements.txt` before the tokenizer is trained.
+    - A's and B's precision (TF32 or bf16) is fixed in their code before their first trial.
+    - Their exact parameter counts are checked against the 1% rule before any training.
+  - **Unchanged:**
+    - every pre-registered rule, threshold and gate;
+    - every choice of the fifteenth note, its selection rule among them;
+    - the page format, and the page system's loading (`load_pages`' default);
+    - the records of the tenth to fourteenth notes.
 
 ## G2 (H2) in full
 
