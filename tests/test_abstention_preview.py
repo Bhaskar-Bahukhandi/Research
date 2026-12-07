@@ -535,16 +535,46 @@ def test_check_record_allowed_refuses_every_shortcut(tmp_path):
         AP.check_record_allowed(_record_args(), code, [stage("claims"), stage("signals")], dry, [target], sha)
 
 
+# ---------------------------------------------------------------- figure
+
+@pytest.mark.parametrize("fb", [True, False])
+def test_figure_draws_a_coinciding_line_broken_and_after_its_solid_one(fb):
+    names = AP.figure_signals(fb)
+    null = "NULL_own" if fb else "NULL_B"
+    assert {"MSP_T", "D_own", null, "COV_MSP", "ORACLE", "RANDOM"} <= set(names) and len(set(names)) == len(names)
+    for under, over in (("MSP_T", "COV_MSP"), ("D_own", null)):
+        assert names.index(under) < names.index(over)
+        assert AP.line_style(under)["ls"] == "-" and AP.line_style(over)["ls"] != "-"
+
+
+def _blue_pixels(path):
+    import matplotlib.image as mpimg
+    img = mpimg.imread(path)[..., :3]
+    blue = np.array([0x1F, 0x77, 0xB4]) / 255                       # the first line's colour (MSP_T's)
+    return int((np.abs(img - blue).max(-1) < 0.02).sum())
+
+
+def test_msp_t_stays_visible_under_an_identical_cov_msp(tmp_path):
+    xs = np.array(AP.CURVE_COVERAGES)
+    y = (0.5 - 0.2 * xs * (1 - xs)).tolist()
+    curves = {"MSP_T": {"seed_mean": y}, "COV_MSP": {"seed_mean": y}}
+    AP.write_figure(tmp_path / "alone.png", curves, "t", ["MSP_T"])
+    AP.write_figure(tmp_path / "both.png", curves, "t", ["MSP_T", "COV_MSP"])
+    alone, both = _blue_pixels(tmp_path / "alone.png"), _blue_pixels(tmp_path / "both.png")
+    assert alone > 200 and both > 0.25 * alone
+
+
 # ---------------------------------------------------------------- end to end on a synthetic knowledge graph
 
 def _synthetic(dataset, NE=40, NR=4, n_train=150, n_held=72, seed=0, scored=None):
     """A small knowledge graph and fake answerers. Every (direction, anchor, relation) a scorer is asked
-    for is appended to `scored`, if given."""
+    for is appended to `scored`, if given. Relation id 0 is never used and the names are not in sorted
+    order, so a name looked up by position or a sorted name list would show."""
     rng = np.random.default_rng(seed)
     seen, rows = set(), []
     while len(rows) < n_train + n_held:
         h, t = (int(x) for x in rng.integers(0, NE, 2))
-        r = int(rng.integers(0, NR))
+        r = int(rng.integers(0, NR)) + 1
         if h != t and (h, r, t) not in seen:
             seen.add((h, r, t))
             rows.append((h, r, t))
@@ -558,7 +588,8 @@ def _synthetic(dataset, NE=40, NR=4, n_train=150, n_held=72, seed=0, scored=None
     else:
         priority = np.arange(n_held)
     arm = dict(dataset=dataset, train=train, held=held, held_split=split, priority=priority, num_entities=NE,
-               num_relations=NR, training=None, data=dict(train_sha256=AP.array_sha256(train),
+               num_relations=NR + 1, training=None, relation_names=[f"name{NR - i}" for i in range(NR + 1)],
+               data=dict(train_sha256=AP.array_sha256(train),
                                                           held_sha256=AP.array_sha256(held)))
     answers = {}
     for h, r, t in held.tolist():
@@ -569,7 +600,7 @@ def _synthetic(dataset, NE=40, NR=4, n_train=150, n_held=72, seed=0, scored=None
         out = {}
         for s in SEEDS:
             g = np.random.default_rng(100 + s)
-            E, Rv = g.normal(size=(NE, 3)), g.normal(size=(NR, 3))
+            E, Rv = g.normal(size=(NE, 3)), g.normal(size=(NR + 1, 3))
 
             def make(direction, E=E, Rv=Rv, s=s):
                 def fn(a, b):
@@ -583,7 +614,7 @@ def _synthetic(dataset, NE=40, NR=4, n_train=150, n_held=72, seed=0, scored=None
                                 base[i, e] += 5.0
                     return base
                 return fn
-            out[s] = dict(scorers=(make(0), make(1)), table=rotation_table(null_rotations(NR, seed=10 + s)),
+            out[s] = dict(scorers=(make(0), make(1)), table=rotation_table(null_rotations(NR + 1, seed=10 + s)),
                           source=f"fake/{s}", weights_sha256=f"w{s}", config=dict(dim=3, gamma=9.0))
         return out
     return arm, models
@@ -648,6 +679,8 @@ def test_pipeline_end_to_end_on_synthetic_data(tmp_path, monkeypatch, dataset):
     stage["now"] = "claims"
     AP.cmd_claims(_args(tmp_path, dataset, "claims"), log=quiet)
     assert len(scored) == 3 * len(keys["anchor"])                         # claims score every key once per seed
+    _, cprov = AP.read_stage(tmp_path / "out" / dataset / "claims_dirty.npz")
+    assert cprov["relation_names"] == arm["relation_names"]
     scored.clear()
     stage["now"] = "signals"
     AP.cmd_signals(_args(tmp_path, dataset, "signals"), log=quiet)
@@ -679,6 +712,9 @@ def test_pipeline_end_to_end_on_synthetic_data(tmp_path, monkeypatch, dataset):
     assert len(curves["curves"]["MSP_T"]["seed_mean"]) == 100
     if dataset == "metaqa":
         assert set(out["secondary_labels"]) == {"within_relation"} and out["per_relation"]["delta"]
+        names = out["per_relation"]["relation_names"]
+        assert set(names) == set(out["per_relation"]["delta"]) == set(out["per_relation"]["nl"])
+        assert all(names[g] == arm["relation_names"][int(g)] for g in names) and "0" not in names
     else:
         assert set(out["secondary_labels"]) == {"D_hol", "D_own_vs_MSP_A"}
 

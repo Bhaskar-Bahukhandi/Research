@@ -59,6 +59,11 @@ Implementation choices the note leaves open, fixed here before any label of the 
   * Labels: `label` carries secondary = false on FB15k-237 and true on MetaQA, whose every label is
     secondary; each entry of `secondary_labels` carries secondary = true.
   * Curve points: risk at coverage 0.01, 0.02, ..., 1.00 for every signal and seed on E (pooled).
+  * Figure: COV_MSP is dotted and the null dashed, each drawn over the solid line it can coincide with
+    (MSP_T, which differs from COV_MSP only on uncovered claims; D_own, which equals the null across the
+    exactly-closing block), so both stay visible; ORACLE and RANDOM are dash-dotted.
+  * Relation names: `claims` stores them (in id order) in its provenance, and MetaQA's `per_relation`
+    carries `relation_names`, id -> name, beside its per-relation contrasts.
 """
 from __future__ import annotations
 
@@ -194,8 +199,10 @@ def load_fb15k237(saved: Path) -> dict:
         raise ValueError("V1 and V2 do not partition the validation array")
     split = np.zeros(len(valid), np.int64)
     split[v2] = 1
+    names = [r for r, _ in sorted(tf.relation_to_id.items(), key=lambda kv: kv[1])]
     return dict(dataset="fb15k237", train=train, held=valid, held_split=split, priority=np.arange(len(valid)),
                 num_entities=int(tf.num_entities), num_relations=int(tf.num_relations), training=tf,
+                relation_names=names,
                 data=dict(archive=Path(ds.path).name, manifest_sha256=records.text_sha256(folder / "manifest.json"),
                           train_sha256=array_sha256(train), valid_sha256=array_sha256(valid),
                           v1_sha256=manifest["files"]["valid_v1_index"]["sha256"],
@@ -215,6 +222,7 @@ def load_metaqa(kb: Path, saved: Path) -> dict:
     priority[order] = np.arange(len(held))
     return dict(dataset="metaqa", train=d.train.astype(np.int64), held=held, held_split=split, priority=priority,
                 num_entities=int(d.kb.num_entities), num_relations=int(d.kb.num_relations), bakeoff_data=d,
+                relation_names=list(d.kb.relations),
                 data=dict(**d.provenance, train_sha256=array_sha256(d.train), held_sha256=array_sha256(held)))
 
 
@@ -988,9 +996,11 @@ def cmd_claims(args, log=print) -> None:
         half = keys["half"]
         tied[s] = dict(C=int((c["n_tied"][half == 0] > 1).sum()), E=int((c["n_tied"][half == 1] > 1).sum()))
     target = stage_path(args, "claims")
+    if len(arm["relation_names"]) != NR:
+        raise ValueError("one relation name per relation id is needed")
     gate.save_npz(target, arrays, jsonable(stage_provenance(
         args, "claims", code, data=arm["data"], models=models, grid_x=GRID_X, key_counts=counts,
-        keys_with_tied_top=tied, n_keys=len(keys["anchor"]))))
+        keys_with_tied_top=tied, n_keys=len(keys["anchor"]), relation_names=list(arm["relation_names"]))))
     log(f"wrote {rel_path(target)}")
 
 
@@ -1203,6 +1213,21 @@ def signal_table(point: dict, confs: dict, labels: dict, signals, defect_like, v
     return out
 
 
+def figure_signals(fb: bool) -> list[str]:
+    """Plot order: a line that can coincide with an earlier one (COV_MSP with MSP_T, the null with D_own)
+    comes after it and is drawn broken, so the solid line shows through."""
+    return [x for x in ("MSP_T", "D_own", "NULL_own" if fb else "NULL_B", "SCORE", "COV_MSP",
+                        "D_hol" if fb else None, "ORACLE", "RANDOM") if x]
+
+
+FIGURE_STYLE = {"COV_MSP": dict(ls=":", lw=2.0), "NULL_own": dict(ls="--"), "NULL_B": dict(ls="--"),
+                "ORACLE": dict(ls="-.", lw=1.0), "RANDOM": dict(ls="-.", lw=1.0)}
+
+
+def line_style(name: str) -> dict:
+    return {"ls": "-", "lw": 1.4, **FIGURE_STYLE.get(name, {})}
+
+
 def write_figure(path: Path, curves: dict, title: str, names) -> None:
     import matplotlib
     matplotlib.use("Agg")
@@ -1210,7 +1235,7 @@ def write_figure(path: Path, curves: dict, title: str, names) -> None:
     fig, ax = plt.subplots(figsize=(7, 5))
     xs = np.array(CURVE_COVERAGES)
     for name in names:
-        ax.plot(xs, curves[name]["seed_mean"], label=name, lw=1.4)
+        ax.plot(xs, curves[name]["seed_mean"], label=name, **line_style(name))
     ax.set_xlabel("coverage (share of E claims answered)")
     ax.set_ylabel("risk (incorrect share of answered claims)")
     ax.set_title(title, fontsize=9)
@@ -1226,6 +1251,8 @@ def cmd_evaluate(args, log=print) -> None:
     fb = args.dataset == "fb15k237"
     claims_path, signals_path = stage_path(args, "claims"), stage_path(args, "signals")
     Z, cprov = read_stage(claims_path)
+    if "relation_names" not in cprov:
+        raise SystemExit(f"{rel_path(claims_path)} has no relation names: rerun `claims` with this code")
     S, sprov = read_stage(signals_path)
     if sprov["claims_sha256"] != gate.sha256(claims_path):
         raise SystemExit("the signals were made from another claims file")
@@ -1381,7 +1408,9 @@ def cmd_evaluate(args, log=print) -> None:
         out["per_relation"] = dict(delta=per_group_contrast(point, boot, "within_relation", "D_own", "MSP_T",
                                                             np.unique(relation)),
                                    nl=per_group_contrast(point, boot, "within_relation", "D_own", "NULL_B",
-                                                         np.unique(relation)))
+                                                         np.unique(relation)),
+                                   relation_names={int(g): cprov["relation_names"][int(g)]
+                                                   for g in np.unique(relation)})
     curve_doc = dict(dataset=args.dataset, dry_run=bool(args.dry_run), coverages=list(CURVE_COVERAGES),
                      curves=curves, note="risk at each coverage on E (pooled), exact ties in expectation")
     if record:
@@ -1391,10 +1420,8 @@ def cmd_evaluate(args, log=print) -> None:
     else:
         records.write_json(targets[0], jsonable(out))
         records.write_json(targets[1], jsonable(curve_doc))
-    figure_signals = [x for x in ("MSP_T", "D_own", "NULL_own" if fb else "NULL_B", "SCORE", "COV_MSP",
-                                  "D_hol" if fb else None, "ORACLE", "RANDOM") if x]
     write_figure(targets[2], curves, f"{args.dataset}: risk-coverage on E, seed means"
-                 + (" (DRY RUN, random labels)" if args.dry_run else ""), figure_signals)
+                 + (" (DRY RUN, random labels)" if args.dry_run else ""), figure_signals(fb))
     log(f"{args.dataset}: {primary['label']} (delta-bar {primary['delta_bar']:+.5f}, CI "
         f"{primary['delta_ci95'][0]:+.5f} .. {primary['delta_ci95'][1]:+.5f}); wrote {rel_path(targets[0])}")
 
