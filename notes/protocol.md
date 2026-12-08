@@ -1369,6 +1369,160 @@ Each change keeps the original value visible.
     - **Dry run:** under dry-run names, `evaluate --dry-run` never reads E's gold sets. Each distinct claimed E triple gets one seeded random label (Bernoulli(0.5), `default_rng(0)`, drawn in sorted triple order), shared by every seed and key that claims it. Its open-world label is that label AND an independent Bernoulli(0.5), so an open-world-correct claim is also correct, as with real labels. C's labels are real, since the temperatures and combiners are fitted on them anyway. So E's claim labels are not computed, and E's base risk is not seen, before the record run. C's real labels do cover the overlap triples, so E claims in the overlap drop set have labels equal to C labels already used.
     - Order: this note → the code and its tests, committed → the dry run → the two records → a note recording them and their labels.
   - **Unchanged:** every pre-registered rule, threshold and gate, G2's result, and every record.
+- **2026-12-08, eighteenth note: the abstention preview's records, and disclosures.** A record of the seventeenth note's two records and their labels, of the code and dry runs before them (including development runs before the code was committed, a departure from that note's order), and of how the records were made. No rule, threshold or gate changes, and no choice made in the seventeenth note changes. No test split and no MetaQA question file was read. Approved by me on 8 Dec 2026.
+  - **The labels:**
+    - **FB15k-237 (primary): against: the defect abstains worse than max-softmax** (rule 2). Δ̄ = +0.2256, 95% CI [+0.1929, +0.2621]; Δ_s = +0.2270, +0.2227 and +0.2272.
+      - Carried beside it: the pooled difference, gain or loss, is partly relation mix, because the within-relation D_own − NULL_own's CI contains 0 while NL's does not. The within-relation ΔAURC's CI does not contain 0.
+      - Neither Δ̄'s nor NL's CI upper bound is ≤ −m.
+    - **Secondary labels on FB15k-237:** D_hol, against (+0.1956, CI [+0.1591, +0.2393]); D_own − MSP_A, against (+0.2294, CI [+0.1929, +0.2704]).
+    - **MetaQA (secondary arm): against**, within relations (+0.1980, CI [+0.1863, +0.2094]) and pooled (+0.3066, CI [+0.2938, +0.3194]), the pooled label read beside the within-relation one. No relation-mix flag.
+    - Every label on both arms is "against", and Δ_s > 0 on every seed. "Against" is one of the two outcomes the seventeenth note expected.
+  - **The records:** `preview.json`, `preview_curves.json` and `preview.png` in `results/abstention/fb15k237/` and `results/abstention/metaqa/`, both run at `16f552a` and committed in `9cf241c`. The LF sha256 of `preview.json` is `6024fa65…` (FB15k-237) and `b3274b7a…` (MetaQA).
+    - Each is a full run (no `--limit`, 10,000 resamples) on a clean tree at HEAD, after `claims`, `signals` and a full dry run, all made at `16f552a`; the dry run was made from the same claims and signals files, by sha256. The record guard checked this before any E label was formed. Each record holds no local path and has LF line endings.
+    - Python 3.13.7, torch 2.8.0+cpu, NumPy 2.3.3, SciPy 1.18.1, scikit-learn 1.9.1 and PyKEEN 1.11.1, on the CPU.
+    - RULE in the FB15k-237 record was built from S3's cached estimation set, which reproduced S3's edges and its 158,225 rated pairs of 513,471 seen (`signals` at `16f552a`). It was not rebuilt from scratch.
+    - **Clean tree between the two records:** the record check counts an untracked file as a dirty tree (sixteenth note). The FB15k-237 record was written first (7 Dec, 23:24–23:40). Its three files were then moved into `runs/abstention/fb15k237/`, which git ignores, while the MetaQA record ran (23:41–23:47), and moved back. Their sha256 were checked unchanged, and both records were committed together.
+  - **The code:** `experiments/abstention_preview.py` and `tests/test_abstention_preview.py`, committed in `c9b3256`, and changed once, in `16f552a`.
+    - **Choices the seventeenth note left open** are fixed in the script's docstring, all before any E label was read. Among them:
+      - tail keys first, then head keys, each sorted by anchor · R + relation;
+      - log p computed with torch in float64;
+      - an exact tie of the NLL or the AURC goes to the grid value closest to T = 1 in log₁₀ T, the smaller if two are equally close;
+      - NULL_own's draw, θ = π(2u − 1) with u from `torch.Generator().manual_seed(0)`, one draw for every seed;
+      - defects computed once per distinct claim triple;
+      - under bootstrap weights, a weight counts as that many copies of the claim inside its tie block;
+      - the dry run's labels: the distinct triples sorted by (h, r, t), and every label drawn before every open-world draw, from the one `default_rng(0)`.
+    - **`16f552a` changed no computation:**
+      - **The figure.** At `c9b3256`, COV_MSP was drawn solid on top of MSP_T. They differ only on the E claims without cycles, 0.02–0.04% on FB15k-237 and 0.14–0.15% on MetaQA (the message of `16f552a` gives 0.05–0.15%, which is wrong), so MSP_T, the comparator, had no visible line. On MetaQA, NULL_B also covered D_own across the exactly-closing block. Now COV_MSP is dotted and the nulls dashed, each drawn after the solid line it can coincide with.
+      - **Relation names.** MetaQA's per-relation contrasts were keyed by bare relation ids. `claims` now stores the names in id order, and `per_relation` carries an id → name map. `evaluate` refuses a claims file without them.
+      - No number changes. The full dry run at `16f552a` equals the one at `c9b3256` in every claims and signals array, every reported value and every curve point; only the provenance and the names differ.
+    - **Tests:** 42 at `c9b3256` and 45 at `16f552a`, on synthetic data only. They check:
+      - AURC, risk at coverage and AUROC against brute force;
+      - the chunked bootstrap draws against the single call;
+      - the reading rule, and every refusal of the record guard;
+      - an end-to-end run in which `claims` forms no held-out answer, `signals` scores and labels C keys only, and the dry run can reach neither the data nor the answer lists;
+      - the record path's E labels against brute force, with the guards bypassed, on the synthetic data.
+      - Only this test file was run, not the full suite.
+    - **Reviews and fixes before the commits:**
+      - While the tests were written: the within-relation contrasts averaged each relation's difference without its key weight. Fixed.
+      - Before `c9b3256`, independent read-only reviews found two problems. The MetaQA arm's labels were not marked secondary; now every MetaQA label carries `secondary` = true, and the record says the pooled label is read only beside the within-relation one. The record guard's test missed branches, which were added. Checking that finding, the review also noted that a dry run with fewer than 10,000 resamples took the full dry run's file name, so such a run now carries `_boot<N>` in its name.
+      - Before `16f552a`, a review of the change found two small gaps, both fixed: a MetaQA dry run on an older claims file failed only after its bootstrap, and the name test could not tell a lookup by id from one by position.
+      - All 19 deliberately broken versions of the code (11 written for `c9b3256`, 8 for `16f552a`), applied to `16f552a`'s code, fail at least one of its tests.
+      - The reviews' outputs and the broken versions are not kept in the repository.
+  - **Dry runs:**
+    - **Development runs before the code was committed,** 7 Dec, at `473ca63` with the code uncommitted, using `--limit 50 --allow-dirty` (the first 50 keys of each direction and half, so 200 keys per dataset):
+      - `claims` and then `signals`, which fitted the temperatures (and, on FB15k-237, the combiners) on those keys' C labels, as `signals` does, ran once per dataset (18:22–18:24, India time, as are all times here, each cut to the minute). `evaluate --dry-run` with 500 resamples ran twice per dataset on those files (18:23–18:24 and 18:42–18:43). The first was made before the file-naming fix, so its name carries no `_boot500`.
+      - They found the key counts equal to the seventeenth note's. Rescoring C keys in other batches reproduced the stored claims and scores exactly, and S3's cached rules reproduced (158,225 rated pairs of 513,471 seen).
+      - They read no E label. They came before the code and its tests were committed, which the seventeenth note's order puts first. Nothing from them enters a record, and their files, under their own names in `runs/abstention/`, are not records.
+    - **The full dry run at `c9b3256`** (7 Dec, 19:57–20:40): clean, 10,000 resamples.
+      - An independent audit, read-only and barred from forming any E label, checked it against the seventeenth note. It recomputed its values with separate code from the claims, the signals and the dry-run labels. All matched, most to about 10⁻¹³.
+      - The audit found the two presentation defects that `16f552a` fixes, and that dry run was set aside. Its files are kept in `runs/abstention/<dataset>/superseded_c9b3256/`, which git ignores.
+    - **The full dry run at `16f552a`** (7 Dec, 21:51–22:31) is the one the records follow. Its labels, from random E labels: no evidence either way, on both arms.
+  - **FB15k-237 in numbers** (E: 10,028 keys over 216 relations; seed means). E's incorrect share is 0.660, 0.663 and 0.663 by seed.
+
+    | Signal | AURC | AUROC for "correct" |
+    | --- | --- | --- |
+    | ORACLE | 0.2955 | 1.000 |
+    | A_rule | 0.3825 | 0.862 |
+    | A0 | 0.3900 | 0.851 |
+    | A1 | 0.3900 | 0.851 |
+    | A1_hol | 0.3895 | 0.852 |
+    | MSP_A | 0.4074 | 0.822 |
+    | MSP_T | 0.4112 | 0.820 |
+    | MSP_1 | 0.5202 | 0.698 |
+    | RULE | 0.5401 | 0.628 |
+    | D_hol | 0.6068 | 0.564 |
+    | NULL_g2 | 0.6236 | 0.540 |
+    | NULL_own | 0.6248 | 0.537 |
+    | D_own | 0.6369 | 0.515 |
+    | SCORE | 0.6549 | 0.460 |
+    | RANDOM | 0.6621 | 0.500 |
+    | MIN_hol | 0.6643 | 0.497 |
+    | MIN_own | 0.6653 | 0.493 |
+
+    - **The defect orders the claims little better than chance:** AUROC 0.515, and an AURC between NULL_own's and RANDOM's. The headroom closed is −1.95: D_own loses about twice the gap between MSP_T and ORACLE.
+    - **Where Δ̄ comes from:**
+      - WC is +0.2256, equal to Δ̄ at four decimals. The no-cycle term is −0.0000 (−1.0 × 10⁻⁵), with 2, 4 and 2 uncovered E claims.
+      - NL = +0.0120, CI [+0.0013, +0.0249]: RotatE's own phases order the claims slightly worse than random phases. Within relations it is +0.0010, CI [−0.0030, +0.0050].
+      - N̄ (NULL_own − MSP_T) is +0.2136.
+      - The within-relation ΔAURC is +0.1303, CI [+0.1091, +0.1545]. So relation mix accounts for part of Δ̄, not for its sign.
+    - **Views:**
+      - tail keys +0.2333, CI [+0.1946, +0.2739]; head keys +0.1944, CI [+0.1528, +0.2371];
+      - covered claims only +0.2257;
+      - open world +0.2315, CI [+0.1979, +0.2686], with NL +0.0129, CI [+0.0023, +0.0259]; 185, 180 and 183 claims flipped.
+    - **Other contrasts:**
+      - D_own − SCORE −0.0180, CI [−0.0652, +0.0285];
+      - MSP_1 − MSP_T +0.1090, CI [+0.0759, +0.1433]; MSP_A − MSP_T −0.0038, CI [−0.0097, +0.0013];
+      - D_hol − NULL_g2 −0.0168, CI [−0.0380, +0.0070] (on head keys −0.0421, CI [−0.0770, −0.0117]);
+      - RULE − MSP_T +0.1289, CI [+0.0925, +0.1642]; D_own − RULE +0.0968, CI [+0.0382, +0.1576]; COV_MSP − MSP_T is the no-cycle term.
+    - **Combiners:**
+      - A1 − A0 is +0.0000, CI [−0.0000, +0.0002]: the defect adds nothing to the combiner.
+      - A1_hol − A0 is −0.0004, CI [−0.0014, +0.0002].
+      - A_rule − A0 is −0.0075, CI [−0.0110, −0.0040].
+      - Without the overlap drop set (324, 309 and 341 claims) they are +0.0000, −0.0004 and −0.0073 (CI [−0.0107, −0.0038]).
+    - **Risk difference D_own − MSP_T:** +0.487 at coverage 0.1, +0.191 at 0.5 and +0.041 at 0.9. Every CI is above 0.
+    - **MIN:**
+      - MIN_own − MSP_T is +0.2540; MIN_own − D_own +0.0284, CI [−0.0067, +0.0599]; MIN_hol − D_hol +0.0575, CI [+0.0125, +0.0955].
+      - A claim with one exactly closing cycle has a minimum of 0, so the MIN signals put 87% of E claims in the exactly-closing block, against 1.4–1.6% for the mean.
+    - **Temperatures and ties:**
+      - T_s = 0.398 (x = −0.4) on every seed, by the NLL over 9,982 C keys (91 left out). T_A = 0.316, 0.282 and 0.316. No fit tied, and none is at a grid edge.
+      - No E claim has log p exactly 0 at any grid T, and no key has a tied top.
+    - **Labels, as the seventeenth note disclosed:**
+      - 88 E keys have the anchor as their only validation answer, as expected.
+      - 1,370 E keys (719 tail, 651 head) also have V₁ answers: 3,659 triples, 3,928 key–answer pairs.
+      - The filter removed no validation answer.
+  - **MetaQA in numbers** (E: 8,434 keys, 7,521 anchor clusters; seed means). E's incorrect share is 0.685, 0.686 and 0.688.
+
+    | Signal | AURC | AUROC for "correct" |
+    | --- | --- | --- |
+    | ORACLE | 0.3226 | 1.000 |
+    | MSP_A | 0.4578 | 0.804 |
+    | MSP_T | 0.4677 | 0.788 |
+    | MSP_1 | 0.4979 | 0.747 |
+    | SCORE | 0.5080 | 0.723 |
+    | RANDOM | 0.6862 | 0.500 |
+    | D_own | 0.7742 | 0.355 |
+    | NULL_B | 0.7772 | 0.344 |
+
+    - **The defect orders the claims worse than chance:**
+      - The exactly-closing block holds 46.7%, 47.1% and 46.9% of E claims; the seventeenth note's probe gave about 47%.
+      - At defect 0, the block is answered first. Its incorrect share is 0.814, 0.812 and 0.815, above E's base rate.
+      - D_own and NULL_B share the block, so both rank below RANDOM.
+      - Its cycles' relation words cancel, so they close for any rotations: NULL_B has the same block.
+    - NL = −0.0029, CI [−0.0037, −0.0022], and within relations −0.0021, CI [−0.0033, −0.0009]. Outside the block, B's rotations order the claims slightly better than random ones, by 0.3 points of AURC, below m.
+    - WC is +0.3065. The no-cycle term is +0.0001, with 13, 12 and 13 uncovered E claims.
+    - The headroom closed is −2.11. The risk difference D_own − MSP_T is +0.598 at coverage 0.1, +0.293 at 0.5 and +0.029 at 0.9; every CI is above 0.
+    - **Views and contrasts:**
+      - tail keys +0.2448; head keys +0.4194;
+      - D_own − SCORE +0.2662;
+      - MSP_1 − MSP_T +0.0303; MSP_A − MSP_T −0.0098, CI [−0.0118, −0.0079];
+      - D_own − MSP_A +0.3164;
+      - open world +0.3052; 100, 105 and 98 claims flipped.
+    - **Per relation**, ΔAURC(D_own − MSP_T) and D_own − NULL_B:
+
+      | Relation | E keys | Δ | CI | D_own − NULL_B | CI |
+      | --- | --- | --- | --- | --- | --- |
+      | `directed_by` | 1,298 | +0.2478 | [+0.2125, +0.2815] | −0.0049 | [−0.0107, +0.0007] |
+      | `has_genre` | 750 | +0.1717 | [+0.1383, +0.2035] | −0.0001 | [−0.0012, +0.0009] |
+      | `has_imdb_rating` | 22 | −0.1638 | [−0.3702, +0.0497] | +0.0012 | [0.0000, +0.0068] |
+      | `has_imdb_votes` | 7 | −0.0111 | [−0.2500, +0.4167] | 0.0000 | [0.0000, 0.0000] |
+      | `has_tags` | 1,841 | +0.2135 | [+0.1863, +0.2390] | −0.0011 | [−0.0022, +0.0001] |
+      | `in_language` | 210 | +0.3300 | [+0.2600, +0.3979] | +0.0005 | [−0.0023, +0.0032] |
+      | `release_year` | 918 | +0.0009 | [−0.0083, +0.0109] | −0.0001 | [−0.0003, −0.0000] |
+      | `starred_actors` | 2,120 | +0.1165 | [+0.0932, +0.1400] | +0.0028 | [+0.0020, +0.0037] |
+      | `written_by` | 1,268 | +0.4049 | [+0.3748, +0.4329] | −0.0121 | [−0.0171, −0.0073] |
+
+    - **Temperatures:** T_s = 0.398 and T_A = 0.251 on every seed. No fit tied, and none is at a grid edge. At grid T with x ≤ −1.85, up to 0.07% of E claims have log p exactly 0 (reported per T); none do at T_s, T_A or T = 1. No key has a tied top.
+    - **Labels:** 714 E keys (192 tail, 522 head) also have V_tune answers: 1,531 triples, 1,582 key–answer pairs.
+  - **What to read with these numbers:**
+    - The preview decides nothing (seventeenth note). It does not cancel G4, move a threshold, or keep or drop the defect.
+    - The labels are noisy, as the seventeenth note says: true facts in FB15k-237's unread test split or in no split, and on MetaQA true facts absent from `kb.txt`, count as incorrect. The noise can shrink a contrast, or bias it in either direction.
+      - The open-world sensitivity, which removes a known, random subset of answers, moves Δ̄ by less than 0.01 on either arm (+0.2256 to +0.2315, and +0.3066 to +0.3052). It does not estimate the unknown share of true claims labelled incorrect.
+      - Nor does the headroom closed correct for the noise: ORACLE is ranked by the same labels.
+    - On MetaQA neither half is free of selection (seventeenth note): V_select chose B, and V_tune chose B's trial and early-stopped its runs. This can lower every signal's risk; its effect on D_own − MSP_T has no known sign.
+    - The five gaps between the preview and G4, stated in each record, stand on FB15k-237. On MetaQA the model is B itself, so the first gap (RotatE's blocks commute and B's do not) does not apply there, though the MetaQA record repeats the same list, S8's FB15k-237 figure included. The other four hold on both arms. In particular, the preview's base risk is high (66–69%), and G4's will be lower.
+    - The CIs measure variation over which relations (FB15k-237) or anchor entities (MetaQA) are sampled, with the trained models, the temperatures and the combiners held fixed. The anchor bootstrap holds the relation mix nearly fixed, so MetaQA's CIs do not cover between-relation variation.
+  - **Next:** the seventeenth note's open items for G4 are fixed in a dated note before Phase 4, with the parser blank. As the seventeenth note requires, none of them is chosen on the basis of this preview's curves, and that later note will say that this preview was seen and give its reason for each choice.
+  - **Unchanged:** every pre-registered rule, threshold and gate; G4's coverage (75%), comparators, temperature and defect, as the seventeenth note fixed them; G2's result; and every earlier record.
 
 ## G2 (H2) in full
 
