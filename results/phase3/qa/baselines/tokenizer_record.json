@@ -1,0 +1,61 @@
+{
+ "system": "tokenizer",
+ "file": "results/phase3/qa/baselines/tokenizer.json",
+ "sha256_lf": "1b6fe148eb353916bf327a02b45b868ceaf8370e364f9acbf055ca46bdf24fd0",
+ "sha256": "1b6fe148eb353916bf327a02b45b868ceaf8370e364f9acbf055ca46bdf24fd0",
+ "library": "tokenizers",
+ "library_version": "0.23.3",
+ "bpe_size": 8192,
+ "added_tokens": [
+  "<+directed_by>",
+  "<-directed_by>",
+  "<+has_genre>",
+  "<-has_genre>",
+  "<+has_imdb_rating>",
+  "<-has_imdb_rating>",
+  "<+has_imdb_votes>",
+  "<-has_imdb_votes>",
+  "<+has_tags>",
+  "<-has_tags>",
+  "<+in_language>",
+  "<-in_language>",
+  "<+release_year>",
+  "<-release_year>",
+  "<+starred_actors>",
+  "<-starred_actors>",
+  "<+written_by>",
+  "<-written_by>",
+  "<q>",
+  "<steps>",
+  "<ans>",
+  "<end>",
+  "<fact>",
+  "<topic>",
+  "</topic>",
+  "<pad>"
+ ],
+ "vocab_size": 8218,
+ "corpus": {
+  "train_questions": 329282,
+  "fact_sentences": 133582
+ },
+ "seconds": 4.8,
+ "rules": "notes/protocol.md, fifteenth note of 2026-12-01",
+ "code": {
+  "commit": "9627b37a99c570b3e1d9cd953df8bf5cae67266f",
+  "dirty": false,
+  "allow_dirty": false
+ },
+ "limit": 0,
+ "versions": {
+  "python": "3.13.7",
+  "torch": "2.8.0+cpu",
+  "cuda": null,
+  "numpy": "2.3.3",
+  "tokenizers": "0.23.3",
+  "faiss": "1.16.0"
+ },
+ "questions_record_sha256_lf": "ce8ec65cc65d33d9dcfbabb33edc3a371ad77306708e034e3237b7f3013d0801",
+ "store_record_sha256_lf": "3a0d25e3d5e7f46341617c4c7385cde071514c4d8b0355d9f176bdc01678f511",
+ "created": "2026-12-21 12:03:55"
+}
