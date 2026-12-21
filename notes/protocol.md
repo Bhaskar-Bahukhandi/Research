@@ -1717,6 +1717,54 @@ Each change keeps the original value visible.
   - The label-free counts, the simulations and the review's recount behind this note were made in a scratch folder and are not kept in the repository, like the eighteenth note's reviews. Each count says what it read; all can be recomputed from `kb.txt`, MetaQA dev and train, the Phase 3 store and the recorded dev answerer arrays.
   - **Tables:** the Gates table's G4 cell is updated to "Unsupported-claim rate below max-softmax abstention at coverage ____ → **75%** of all test questions (fixed in the note of 2026-12-06, seventeenth), decided as in the note of 2026-12-08 (nineteenth): in every seed at least 75% of test questions carry a claim, the two-way bootstrap CIs of the seed-mean differences from max-softmax and from random rotations both lie below 0, both differences are below 0 in every seed, and both seed-mean point estimates are at most −1 point; parser edge F1 ≥ ____ → **0.97** (nineteenth note)". The Datasets table's WebNLG row is filled as above.
   - **Unchanged:** every pre-registered rule, threshold and gate; G4's coverage (75%), comparator, temperature and defect, as the seventeenth note fixed them (this note fixes what that note left open, leaves out baseline B's reported curve (under "Signals"), and overrides the fifteenth note's single store for G4 only); G2's result; and every record.
+- **2026-12-21, twentieth note: baselines A and B: the code, the batch of 16, precision and hardware, and disclosures.** Written on 21 Dec 2026 before any trial of A or B began. It records the code and the choices fixed in it, all committed at `9627b37` before any trial, and makes one correction to the fifteenth note's wording. No rule, threshold or gate changes. No test question has been read. Approved by me on 21 Dec 2026.
+  - **The code:** `phase3/baselines.py`, `experiments/baselines.py`, `tests/test_baselines.py` and the Kaggle generator `experiments/kaggle_baselines.py`, committed at `9627b37`.
+    - **The exact count** (fifteenth note: recorded when the code is committed): 5,000,704 trainable parameters for A and for B with the 8,218-token vocabulary. They are counted by `rtvm.utils.count_parameters`, the function that counted the encoder. That is 0.03% above the encoder's 4,999,089, within 1%, so the width stands.
+    - **The tokenizer library** is pinned in `requirements.txt` (`tokenizers==0.23.3`). The pin was in my working copy from 17 Dec, 21:31, before every dry run whose output is kept, and it was committed at `9627b37`.
+    - **The tokenizer** was trained for the record once, from a clean tree at `9627b37`, on the 329,282 train questions and the 133,582 fact sentences. The file and its record are committed at `8858178` (`results/phase3/qa/baselines/`; LF sha256 `1b6fe148eb35…`). The file is byte-identical to the dry build's file of 17 Dec (`runs/phase3/qa/baselines/tokenizer_dry.json`), so there was no choice between tokenizers.
+    - **The choices the fifteenth note leaves open** are fixed in the docstring of `phase3/baselines.py` (choices 1 to 12): the tokenizer's corpus and trainer; the added tokens' ids; how a question is split into pieces; initialisation, the embedding scale and the positions' layout; the block; a fact sentence's first token; what B's 2,048 tokens count; the order of an epoch's draws; decoding's tie and stopping rules; one optimizer group; the evaluation batches; and determinism.
+    - **Tests:** the 33 tests of `tests/test_baselines.py` (37 cases on a CPU, and 5 more on a GPU) are committed with the code. They include checks that inference, and the building of B's contexts, reach neither the label nor the file's hop count.
+  - **The batch of 16 (a correction of wording):**
+    - The loss sentence (under "Loss") and the batch-size sentence (under "Tuning, seeds and runs") say the 16 sequences left over form "an epoch's last step".
+    - The procedure for an epoch, two lines below the batch-size sentence, cuts the last chunk's final batch of 16 and then shuffles the order of all 1,809 batches. So the batch of 16 falls wherever the shuffle puts it.
+    - The procedure governs: "an epoch's last step" should read "one step of each epoch, wherever the shuffle puts it". The code does this (choice 8).
+    - Nothing else changes: that step's loss is still divided by its own loss tokens, and B still takes it as one micro-batch of 16.
+  - **Precision and hardware:**
+    - Training precision, fixed for both systems before their first trial: TF32 allowed, no bf16.
+    - Every trial and seed of A and B runs on NVIDIA T4 GPUs on Kaggle, two runs at once, one on each T4 of a T4 x2 session. A T4 has no TF32, so training is in fact FP32. Each record logs its GPU and whether TF32 was in effect. If a run had to move to another GPU type, a dated note would say so before it does.
+    - Kaggle's environment at the GPU check: Python 3.13.16, torch 2.11.0+cu130 (CUDA 13.0), NumPy 2.1.3, tokenizers 0.23.3, FAISS 1.16.0. Each record holds its own versions. My machine, where the tokenizer was trained, has Python 3.13.7, torch 2.8.0 and NumPy 2.3.3.
+    - Every evaluation, and the encoder's predictions that build B's contexts, run in strict FP32 (TF32 off), as fixed.
+      - The contexts' predictions run on Kaggle's CPU with torch 2.11, while the answerer's dev records came from my machine.
+      - When the contexts are downloaded, I check whether their dev labels equal the labels behind the answerer's dev records of the same seed, and report the result.
+    - **Not guaranteed to be bit-reproducible on a GPU:** deterministic algorithms are on, with warnings only. On the T4, PyTorch uses memory-efficient attention, whose backward pass PyTorch warns is not deterministic.
+      - So a run repeated from the same seed can differ slightly. No A or B run has been repeated on a GPU.
+      - A run continued from its checkpoint is not guaranteed to match an uninterrupted run exactly on a GPU. The GPU test, on toy data, requires their train losses to agree to within 10⁻⁴ (relative); the CPU test requires their losses and weights to be equal.
+  - **Sessions and the deadline:**
+    - Each Kaggle session has a training budget of at most 11 h (Kaggle stops a session at 12 h).
+    - A run saves a checkpoint after every epoch and continues from it in the next session. The checkpoint holds its current and best-epoch weights, optimizer, scheduler, step count, early-stopping state, history, session log and every random state (PyTorch's CPU and CUDA, NumPy's, Python's and the run's generator).
+    - A worker starts or continues a run only with at least 0.25 h (A) or 1.5 h (B) of the budget left.
+    - A run does not start an epoch predicted to end after the budget. An epoch is predicted to take as long as the run's last epoch, its dev evaluation included, plus 10%. A run with no epoch yet always runs its first.
+    - A run's record is written once, when it completes. The epoch cap, patience, minimum and selection are the same however a run is split.
+  - **B's contexts:**
+    - They are built once per encoder seed, in a CPU session at `8858178`. The same session also builds a `--limit 50` set from encoder seed 0 for the smoke runs, which is never recorded.
+    - The inputs are the recorded store and the three encoder runs' weights (`trial_2`, which is encoder seed 0 by `select.json`, `seed_1` and `seed_2`), uploaded to a private Kaggle dataset. I checked them against their committed records before the upload, and the code checks them again before use.
+    - The contexts' record holds each encoder's weights sha256 and the LF sha256 of `faiss_query_set.json`, taken when the contexts are built and checked against the committed file. B's records carry both, which closes the fourteenth note's gap for B.
+  - **Disclosures:**
+    - **A departure from the fifteenth note's order** ("tests committed before any training"): as with the encoder (sixteenth note), dry runs trained A and B on my machine on 17 Dec, at `ae6c97c` with the baseline code not yet committed (`--allow-dirty`; outputs in `runs/`, which git ignores). These were:
+      - A with `--limit 100` (100 questions of each hop count and split, and 300 fact sentences): trial 0's settings for 2 epochs and trial 1's for 1 epoch;
+      - B with `--limit 100`: trial 0's settings for 2 epochs. A second B dry run (trial 1's settings, `--limit 100`, 1 epoch) stopped before its first epoch ended, because the machine could not run it, and left no files.
+      - These runs took 3 or 6 optimizer steps, inside the 1,000-step warm-up, so they barely trained. Every dev Hits@1 was 0. They read train and dev only.
+      - The code changed after them and before `9627b37` (review fixes, the deadline rule, peak GPU memory in the session log). They were not rerun with the committed code, which first trained in the GPU check below.
+      - **An overfit check** of A's network, outside `train_run`: 300 steps of 60 questions at 10⁻³, with no fact sentences and no warm-up, on 120 train questions (40 per hop count), scored on the same questions. It confirmed that the training and decoding formats agree (Hits@1 and step accuracy reached 1.0). It read no dev question, and its output was not kept.
+      - None of these reaches a record.
+    - **Dry builds,** also on my machine on 17 Dec: the tokenizer, and B's contexts from encoder seed 0 with `--limit 100` and `--limit 1000`.
+    - **The GPU check** (a Kaggle session at `8858178`, before the contexts) ran three things, none of them recorded:
+      - the tests: 42 passed, the 5 GPU cases included;
+      - an A smoke run with `--limit 50` for 1 epoch;
+      - a probe of B on random tokens at 32 × 2,080 tokens (4.67 GiB, 0.886 s per micro-batch).
+      - Session 1 of the trials chain, and of the seeds chain, begins with A and B smoke runs of the same kind, also not recorded.
+    - **Compute planning** used the dry contexts (`--limit 1000`) on 3,000 train questions. B's question sequences, with contexts truncated to 2,048 tokens and the first gold answer, average 1,220, 930 and 1,245 tokens for 1-, 2- and 3-hop. Scaling the probe's 0.886 s per micro-batch by these lengths, a B epoch's training steps take about 70 to 85 min on a T4, before the per-epoch dev evaluation.
+  - **Unchanged:** every pre-registered rule, threshold and gate; every choice of the fifteenth note apart from the wording above; every record.
 
 ## G2 (H2) in full
 
